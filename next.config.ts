@@ -3,10 +3,22 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   async redirects() {
     return [
+      // Glossary-type guides live under /glossary/{slug}; the old /news/{slug}
+      // URLs must 301 there so ranking signals consolidate on one URL.
       // The AI guide is a glossary entry now, not a news item.
       {
         source: "/news/artificial-intelligence",
         destination: "/glossary/artificial-intelligence",
+        permanent: true,
+      },
+      {
+        source: "/news/best-ai-agents",
+        destination: "/glossary/best-ai-agents",
+        permanent: true,
+      },
+      {
+        source: "/news/best-ai-image-generators",
+        destination: "/glossary/best-ai-image-generators",
         permanent: true,
       },
     ];
