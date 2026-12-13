@@ -1,10 +1,10 @@
 import { db, articles } from "@/db";
 import { and, count, eq, inArray } from "drizzle-orm";
 import Link from "next/link";
-import { EmptyState, SectionHeading } from "@/components/ui";
+import { EmptyState } from "@/components/ui";
 import { SERIES } from "@/lib/series";
 
-export async function SeriesList({ home = false }: { home?: boolean }) {
+export async function publishedSeries() {
   const rows = await db
     .select({ topic: articles.topic, n: count() })
     .from(articles)
@@ -12,10 +12,15 @@ export async function SeriesList({ home = false }: { home?: boolean }) {
     .groupBy(articles.topic)
     .catch(() => []);
   const counts = new Map(rows.map(({ topic, n }) => [topic, n]));
-  const live = SERIES.filter(s => (counts.get(s.slug) ?? 0) >= s.minArticles);
+  return SERIES.map(s => ({ ...s, count: counts.get(s.slug) ?? 0 }))
+    .filter(s => s.count >= s.minArticles);
+}
+
+export async function SeriesList() {
+  const live = await publishedSeries();
 
   if (!live.length) {
-    return home ? null : (
+    return (
       <EmptyState
         title="لا توجد سلاسل منشورة بعد"
         body="ستظهر هنا أول سلسلة عند نشر مقالين منها."
@@ -27,7 +32,6 @@ export async function SeriesList({ home = false }: { home?: boolean }) {
 
   return (
     <section>
-      {home && <SectionHeading title="سلاسل تعليمية" href="/topics" linkLabel="كل السلاسل" />}
       <ul className="grid gap-4 sm:grid-cols-2">
         {live.map((s) => (
           <li key={s.slug}>
@@ -37,7 +41,7 @@ export async function SeriesList({ home = false }: { home?: boolean }) {
                 {s.title}
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-paper-dim">{s.lede}</p>
-              <p className="mt-4 text-sm text-signal">عدد المقالات {counts.get(s.slug)} ←</p>
+              <p className="mt-4 text-sm text-signal">عدد المقالات {s.count} ←</p>
             </Link>
           </li>
         ))}
