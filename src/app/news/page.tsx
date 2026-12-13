@@ -1,6 +1,8 @@
 import { db, articles } from "@/db";
-import { and, desc, eq, ne, sql } from "drizzle-orm";
+import { and, desc, eq, ne } from "drizzle-orm";
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { archiveCounts, archiveHref, archiveType, pageLinks, pageNumber, PAGE_SIZE } from "@/lib/discovery";
 import type { Metadata } from "next";
 import {
   ArticleRow,
@@ -13,7 +15,7 @@ import { ARTICLE_TYPES, TYPE_LABELS_PLURAL } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
-type SP = { type?: string };
+type SP = { type?: string; page?: string };
 
 /**
  * /news is the canonical listing. Every `?type=` variant is a filtered subset of
@@ -31,20 +33,16 @@ export async function generateMetadata({
 }: {
   searchParams: Promise<SP>;
 }): Promise<Metadata> {
-  const { type } = await searchParams;
-  const base: Metadata = {
-    title: "الأخبار",
-    description:
-      "كل ما نُشر عن وكلاء الذكاء الاصطناعي، مرتبًا زمنيًا، مع رابط كل مصدر.",
-  };
-  if (!type) return base; // inherits the layout's self-referencing canonical → /news
+  const params = await searchParams;
+  const page = pageNumber(params.page);
+  const type = archiveType(params.type);
   return {
-    ...base,
-    robots: { index: false, follow: true },
+    title: page === 1 ? "الأخبار" : `الأخبار | الصفحة ${page}`,
+    description: "أرشيف الأخبار والشروح عن وكلاء الذكاء الاصطناعي.",
+    ...(type ? { robots: { index: false, follow: true } } : {}),
     alternates: {
-      types: {
-        "application/rss+xml": [{ url: "/feed.xml", title: "وكلاء" }],
-      },
+      canonical: type ? null : archiveHref(page),
+      types: { "application/rss+xml": [{ url: "/feed.xml", title: "وكلاء" }] },
     },
   };
 }
@@ -54,13 +52,20 @@ export default async function NewsPage({
 }: {
   searchParams: Promise<SP>;
 }) {
-  const { type } = await searchParams;
-  const active = ARTICLE_TYPES.includes(type as never) ? type : undefined;
+  const params = await searchParams;
+  const active = archiveType(params.type);
+  const page = pageNumber(params.page);
+  const counts = await archiveCounts().catch(() => null);
+  const total = active ? counts?.get(active) ?? 0
+    : [...(counts?.values() ?? [])].reduce((sum, n) => sum + n, 0);
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  if (counts && page > pages) redirect(archiveHref(pages, active));
+  if (params.page !== undefined && String(page) !== params.page) redirect(archiveHref(page, active));
 
   let list: ArticleSummary[] = [];
+  let unavailable = !counts;
   try {
-    list = (await db
-      .select({
+    list = await db.select({
         id: articles.id,
         slug: articles.slug,
         titleAr: articles.titleAr,
@@ -71,19 +76,15 @@ export default async function NewsPage({
         imageAlt: articles.imageAlt,
       })
       .from(articles)
-      .where(
-        active
-          ? sql`status = 'published' AND type = ${active}::article_type`
-          : // Glossary-type guides live under /glossary, not in the news feed.
-            and(
-              eq(articles.status, "published" as never),
-              ne(articles.type, "glossary" as never),
-            ),
-      )
-      .orderBy(desc(articles.publishedAt))
-      .limit(60)) as ArticleSummary[];
+      .where(and(
+        eq(articles.status, "published"),
+        active ? eq(articles.type, active) : ne(articles.type, "glossary"),
+      ))
+      .orderBy(desc(articles.publishedAt), desc(articles.id))
+      .limit(PAGE_SIZE)
+      .offset((page - 1) * PAGE_SIZE);
   } catch {
-    // DB not configured yet
+    unavailable = true;
   }
 
   return (
@@ -91,7 +92,7 @@ export default async function NewsPage({
       <PageHeader
         width="wide"
         title="الأخبار"
-        lede="أخبار وشروح ومراجعات عن وكلاء الذكاء الاصطناعي، من الأحدث إلى الأقدم."
+        lede="أخبار وشروح عن وكلاء الذكاء الاصطناعي، من الأحدث إلى الأقدم."
       />
 
       {/* Type filter — plain links, so it works without JavaScript. */}
@@ -99,6 +100,7 @@ export default async function NewsPage({
         <Container className="py-3 flex flex-wrap items-center gap-2">
           <Link
             href="/news"
+            aria-current={!active ? "page" : undefined}
             className={`px-2 py-2 text-sm border transition-colors ${
               !active
                 ? "border-signal text-signal"
@@ -107,10 +109,11 @@ export default async function NewsPage({
           >
             الكل
           </Link>
-          {ARTICLE_TYPES.map((t) => (
+          {ARTICLE_TYPES.filter(t => counts?.has(t)).map((t) => (
             <Link
               key={t}
-              href={`/news?type=${t}`}
+              href={archiveHref(1, t)}
+              aria-current={active === t ? "page" : undefined}
               className={`px-2 py-2 text-sm border transition-colors ${
                 active === t
                   ? "border-signal text-signal"
@@ -121,13 +124,15 @@ export default async function NewsPage({
             </Link>
           ))}
           <span className="hidden sm:block ms-auto text-sm text-paper-dim">
-            عدد المواد المعروضة {list.length}
+            {!unavailable && <>إجمالي المواد {total}</>}
           </span>
         </Container>
       </div>
 
       <Container className="py-4">
-        {list.length === 0 ? (
+        {unavailable ? (
+          <EmptyState title="تعذّر تحميل الأرشيف" body="حاول مرة أخرى بعد قليل." href="/news" linkLabel="إعادة المحاولة" />
+        ) : list.length === 0 ? (
           <EmptyState
             title="قسم فارغ حاليًا"
             body="لا توجد مواد في هذا القسم بعد — تابع خلاصة RSS أو تصفّح قسماً آخر."
@@ -142,6 +147,25 @@ export default async function NewsPage({
           </ul>
         )}
 
+        {!unavailable && pages > 1 && (
+          <nav aria-label="صفحات الأرشيف" className="mt-7 flex flex-wrap items-center justify-center gap-2 text-sm">
+            {page > 1 && <Link rel="prev" className="p-3 text-signal" href={archiveHref(page - 1, active)}>→ السابق</Link>}
+            {pageLinks(page, pages).map((n, i, all) => (
+              <span className="inline-flex items-center gap-2" key={n}>
+                {n - all[i - 1] > 1 && <span aria-hidden="true">…</span>}
+                <Link
+                  href={archiveHref(n, active)}
+                  aria-label={`صفحة ${n}`}
+                  aria-current={page === n ? "page" : undefined}
+                  className={`grid size-11 place-items-center rounded-lg border ${page === n
+                    ? "border-signal bg-signal text-ink" : "border-ink-line hover:border-signal"}`}
+                >{n}</Link>
+              </span>
+            ))}
+            {page < pages && <Link rel="next" className="p-3 text-signal" href={archiveHref(page + 1, active)}>التالي ←</Link>}
+          </nav>
+        )}
+
         <div className="mt-10 flex flex-wrap gap-4 text-xs text-paper-dim">
           <span>
             تبحث عن مصطلح بعينه؟{" "}
@@ -150,7 +174,7 @@ export default async function NewsPage({
             </Link>
           </span>
           <span>
-            أو ابحث في العناوين والمقتطفات عبر{" "}
+            أو ابحث في النصوص عبر{" "}
             <Link href="/search" className="text-signal hover:underline">
               صفحة البحث
             </Link>

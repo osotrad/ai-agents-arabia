@@ -1,3 +1,4 @@
+import { searchPublished } from "./discovery";
 import {
   db,
   articles,
@@ -694,37 +695,11 @@ export async function findSimilarArticles(opts: {
   return rows ?? [];
 }
 
-/** Keyword search across published titles and excerpts (public site search). */
-export async function searchArticles(opts: {
-  q: string;
-  type?: string;
-  limit?: number;
-}) {
-  const limit = Math.min(Math.max(opts.limit ?? 20, 1), 50);
-  const q = opts.q.trim();
-  if (!q) return [];
-  const pattern = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-  const typeFilter =
-    opts.type && opts.type !== "all"
-      ? sql`AND type = ${opts.type}::article_type`
-      : sql``;
-
-  return db
-    .select({
-      slug: articles.slug,
-      titleAr: articles.titleAr,
-      excerptAr: articles.excerptAr,
-      type: articles.type,
-      publishedAt: articles.publishedAt,
-    })
-    .from(articles)
-    .where(
-      sql`status = 'published'
-          AND (title_ar ILIKE ${pattern} OR excerpt_ar ILIKE ${pattern})
-          ${typeFilter}`,
-    )
-    .orderBy(desc(articles.publishedAt))
-    .limit(limit);
+/** Preserve the REST/MCP result shape while sharing the site's search. */
+export async function searchArticles(opts: Parameters<typeof searchPublished>[0]) {
+  const results = await searchPublished(opts);
+  return results.map(({ slug, titleAr, excerptAr, type, publishedAt }) =>
+    ({ slug, titleAr, excerptAr, type, publishedAt }));
 }
 
 /** Bootstrap payload the agent fetches before each run. */
