@@ -150,18 +150,20 @@ export default async function NewsPage({
         {!unavailable && pages > 1 && (
           <nav aria-label="صفحات الأرشيف" className="mt-7 flex flex-wrap items-center justify-center gap-2 text-sm">
             {page > 1 && <Link rel="prev" className="p-3 text-signal" href={archiveHref(page - 1, active)}>→ السابق</Link>}
-            {pageLinks(page, pages).map((n, i, all) => (
-              <span className="inline-flex items-center gap-2" key={n}>
-                {n - all[i - 1] > 1 && <span aria-hidden="true">…</span>}
-                <Link
-                  href={archiveHref(n, active)}
-                  aria-label={`صفحة ${n}`}
-                  aria-current={page === n ? "page" : undefined}
-                  className={`grid size-11 place-items-center rounded-lg border ${page === n
-                    ? "border-signal bg-signal text-ink" : "border-ink-line hover:border-signal"}`}
-                >{n}</Link>
-              </span>
-            ))}
+            <div className="order-first flex w-full flex-wrap justify-center gap-2 sm:order-none sm:w-auto">
+              {pageLinks(page, pages).map((n, i, all) => (
+                <span className="inline-flex items-center gap-2" key={n}>
+                  {n - all[i - 1] > 1 && <span aria-hidden="true">…</span>}
+                  <Link
+                    href={archiveHref(n, active)}
+                    aria-label={`صفحة ${n}`}
+                    aria-current={page === n ? "page" : undefined}
+                    className={`grid size-11 place-items-center rounded-lg border ${page === n
+                      ? "border-signal bg-signal text-ink" : "border-ink-line hover:border-signal"}`}
+                  >{n}</Link>
+                </span>
+              ))}
+            </div>
             {page < pages && <Link rel="next" className="p-3 text-signal" href={archiveHref(page + 1, active)}>التالي ←</Link>}
           </nav>
         )}
