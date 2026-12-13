@@ -24,6 +24,9 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build (OpenNext)
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+          CANONICAL_URL: ${{ vars.CANONICAL_URL || vars.SITE_URL }}
         run: pnpm exec opennextjs-cloudflare build
 
       - name: Apply database migrations

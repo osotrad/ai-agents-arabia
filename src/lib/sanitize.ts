@@ -90,11 +90,6 @@ export async function renderMarkdown(md: string): Promise<string> {
   return sanitizeArticleHtml(raw);
 }
 
-/** Strip all markup — used for excerpts / plain-text previews. */
-export function toPlainText(html: string): string {
-  return sanitizeHtml(html, { allowedTags: [], allowedAttributes: {} });
-}
-
 /** URL-safe latin slug from any string (Arabic falls back to a hash). */
 export function slugify(input: string): string {
   const base = input

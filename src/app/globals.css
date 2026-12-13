@@ -162,3 +162,10 @@ button {
 }
 .prose-ar th { background: var(--ink-raise); font-weight: 600; }
 .prose-ar hr { border: 0; border-top: 1px solid var(--ink-line); margin: 2.5em 0; }
+
+/* Keep mixed-direction technical examples readable in Arabic articles. */
+.prose-ar ul { list-style: disc; }
+.prose-ar ol { list-style: decimal; }
+.prose-ar pre, .prose-ar code { direction: ltr; unicode-bidi: isolate; }
+.prose-ar pre { text-align: left; }
+main, footer { overflow-wrap: anywhere; }

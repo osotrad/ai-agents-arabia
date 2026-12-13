@@ -30,6 +30,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
+      SITE_URL: ${{ vars.SITE_URL }}
       MCP_URL: ${{ vars.SITE_URL }}/api/mcp
       API_KEY: ${{ secrets.AGENT_API_KEY }}
 
@@ -38,13 +39,15 @@ jobs:
         run: |
           set -euo pipefail
           [ -n "${API_KEY:-}" ]  || { echo "::error::AGENT_API_KEY secret is not set"; exit 1; }
-          [ -n "${MCP_URL:-}" ] || { echo "::error::SITE_URL repository variable is not set"; exit 1; }
+          [ -n "${SITE_URL:-}" ] || { echo "::error::SITE_URL repository variable is not set"; exit 1; }
           echo "endpoint: ${MCP_URL}"
 
       - name: Decode payload
+        env:
+          PAYLOAD: ${{ inputs.payload_b64 }}
         run: |
           set -euo pipefail
-          printf '%s' '${{ inputs.payload_b64 }}' | base64 -d > article.json
+          printf '%s' "$PAYLOAD" | base64 -d > article.json
           python3 - <<'PY'
           import json
           d = json.load(open("article.json"))
@@ -82,9 +85,14 @@ jobs:
           python3 -c '
           import json
           r = json.load(open("resp.json"))
-          res = r.get("result", {})
+          if "error" in r:
+              raise SystemExit(r["error"])
+          res = r["result"]
           print(res.get("content", [{}])[0].get("text", "")[:4000])
-          raise SystemExit(1 if res.get("isError") else 0)
+          if res.get("isError"):
+              raise SystemExit(1)
+          if json.loads(res["content"][0]["text"]).get("errors"):
+              raise SystemExit("Article validation failed")
           '
           SH
           chmod +x call.sh
@@ -106,26 +114,24 @@ jobs:
       - name: create_article
         id: create
         if: inputs.mode != 'validate'
-        run: ./call.sh create_article "$(cat article.json)"
+        run: |
+          set -euo pipefail
+          ./call.sh create_article "$(jq -c '.status = "pending_review"' article.json)"
+          jq -er '.result.content[0].text | fromjson | .article.id' resp.json > created-id
 
       - name: publish_article
         if: inputs.mode == 'publish' && steps.create.outcome == 'success'
         run: |
           set -euo pipefail
-          slug=$(jq -r '.slug // empty' article.json)
-          if [ -z "$slug" ]; then
-            echo "::error::payload has no slug; publish_article needs an idOrSlug"
-            exit 1
-          fi
-          ./call.sh publish_article "$(jq -nc --arg s "$slug" '{idOrSlug: $s}')"
+          ./call.sh publish_article "$(jq -nc --arg id "$(cat created-id)" '{idOrSlug: $id}')"
 
       - name: Verify it is live
         if: inputs.mode == 'publish'
         run: |
           set -euo pipefail
-          slug=$(jq -r '.slug' article.json)
-          code=$(curl -sS -m 30 -o /dev/null -w '%{http_code}' "${SITE_URL:-https://ai-agents-arabia.osotrad101.workers.dev}/news/$slug")
-          echo "GET /news/$slug -> HTTP $code"
+          path=$(jq -er '.result.content[0].text | fromjson | .url' resp.json)
+          code=$(curl -LsS -m 30 -o /dev/null -w '%{http_code}' "${SITE_URL%/}$path")
+          echo "GET $path -> HTTP $code"
           [ "$code" = "200" ] || { echo "::error::article not publicly reachable"; exit 1; }
 
       - name: Summary

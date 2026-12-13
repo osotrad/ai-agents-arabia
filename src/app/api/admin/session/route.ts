@@ -17,6 +17,11 @@ function cookieOptions(maxAge = ADMIN_SESSION_MAX_AGE) {
   };
 }
 
+function reviewRedirect(error = false) {
+  const location = error ? "/admin/review?error=1" : "/admin/review";
+  return new NextResponse(null, { status: 303, headers: { Location: location } });
+}
+
 function isFormPost(req: Request): boolean {
   return (req.headers.get("content-type") ?? "")
     .toLowerCase()
@@ -37,6 +42,9 @@ export async function POST(req: Request) {
 
   if (form) {
     const body = await req.formData();
+    if (body.get("action") === "logout") {
+      return endSession(reviewRedirect());
+    }
     const value = body.get("key");
     key = typeof value === "string" ? value : null;
   } else {
@@ -50,17 +58,13 @@ export async function POST(req: Request) {
 
   if (!isAdminKey(key)) {
     if (form) {
-      return NextResponse.redirect(new URL("/admin/review?error=1", req.url), 303);
+      return reviewRedirect(true);
     }
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 
-  const target = new URL(
-    form ? "/admin/review" : "/admin/review#authenticated",
-    req.url,
-  );
   const res = form
-    ? NextResponse.redirect(target, 303)
+    ? reviewRedirect()
     : NextResponse.json({ ok: true });
   res.cookies.set(ADMIN_SESSION_COOKIE, key as string, cookieOptions());
   return res;
@@ -68,7 +72,10 @@ export async function POST(req: Request) {
 
 /** DELETE /api/admin/session — end the review session. */
 export async function DELETE() {
-  const res = NextResponse.json({ ok: true });
+  return endSession(NextResponse.json({ ok: true }));
+}
+
+function endSession(res: NextResponse) {
   res.cookies.set(ADMIN_SESSION_COOKIE, "", cookieOptions(0));
   return res;
 }

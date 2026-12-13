@@ -7,12 +7,6 @@ const AR_LONG = new Intl.DateTimeFormat("ar", {
   numberingSystem: "latn",
 });
 
-const AR_MONTH_YEAR = new Intl.DateTimeFormat("ar", {
-  year: "numeric",
-  month: "long",
-  numberingSystem: "latn",
-});
-
 const ISO_DATE = new Intl.DateTimeFormat("en-CA", {
   year: "numeric",
   month: "2-digit",
@@ -26,45 +20,12 @@ export function formatDate(d: Date | string | null | undefined): string {
   return AR_LONG.format(date);
 }
 
-export function formatMonthYear(d: Date | string | null | undefined): string {
-  if (!d) return "—";
-  const date = typeof d === "string" ? new Date(d) : d;
-  if (Number.isNaN(date.getTime())) return "—";
-  return AR_MONTH_YEAR.format(date);
-}
-
 /** `YYYY-MM-DD` for the mono eyebrows — the engineering-drawing voice. */
 export function isoDate(d: Date | string | null | undefined): string {
   if (!d) return "—";
   const date = typeof d === "string" ? new Date(d) : d;
   if (Number.isNaN(date.getTime())) return "—";
   return ISO_DATE.format(date);
-}
-
-const RELATIVE: [Intl.RelativeTimeFormatUnit, number][] = [
-  ["year", 365 * 24 * 3600 * 1000],
-  ["month", 30 * 24 * 3600 * 1000],
-  ["day", 24 * 3600 * 1000],
-  ["hour", 3600 * 1000],
-  ["minute", 60 * 1000],
-];
-
-/** Latin-digit Arabic relative time — "قبل ٣ أيام" as "قبل 3 أيام". */
-const AR_RELATIVE = new Intl.RelativeTimeFormat("ar-u-nu-latn", {
-  numeric: "auto",
-});
-
-/** "قبل ٣ أيام" — falls back to an absolute date beyond a year. */
-export function timeAgo(d: Date | string | null | undefined): string {
-  if (!d) return "—";
-  const date = typeof d === "string" ? new Date(d) : d;
-  if (Number.isNaN(date.getTime())) return "—";
-  const diff = date.getTime() - Date.now();
-  const abs = Math.abs(diff);
-  for (const [unit, ms] of RELATIVE) {
-    if (abs >= ms) return AR_RELATIVE.format(Math.round(diff / ms), unit);
-  }
-  return "قبل لحظات";
 }
 
 export const TYPE_LABELS: Record<string, string> = {
@@ -100,16 +61,4 @@ const TYPE_ACCENT: Record<string, string> = {
 
 export function typeAccent(type: string): string {
   return TYPE_ACCENT[type] ?? "text-paper-dim border-ink-line";
-}
-
-/** Latin-script slug of a term/URL rendered inside RTL text. */
-export function confidenceLabel(score: number | null | undefined): string {
-  if (score === null || score === undefined) return "—";
-  return score.toFixed(2);
-}
-
-export function pluralize(n: number, one: string, two: string, many: string): string {
-  if (n === 1) return one;
-  if (n === 2) return two;
-  return many;
 }

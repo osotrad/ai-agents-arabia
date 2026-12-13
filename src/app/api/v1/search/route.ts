@@ -27,7 +27,7 @@ export async function GET(req: Request) {
     );
   }
   const rawLimit = Number(url.searchParams.get("limit") ?? 20);
-  const limit = Number.isFinite(rawLimit) ? rawLimit : 20;
+  const limit = Number.isInteger(rawLimit) ? rawLimit : 20;
 
   try {
     const articles = await searchArticles({

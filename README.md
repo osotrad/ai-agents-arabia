@@ -94,7 +94,9 @@ Also public: `/llms.txt`, `/feed.xml`, `/sitemap.xml`, `/robots.txt`.
 
 ## Pages
 
-- `/` — homepage: live counts, latest material, editorial guarantees
+- `/` — homepage with latest articles, educational series and glossary entries
+- `/topics`, `/topics/{topic}` — ordered educational series
+- `/contact` — requests and article corrections
 - `/news`, `/news/{slug}` — articles, filterable by type, each with its sources
   and an optional header image
 - `/glossary`, `/glossary/{slug}` — filterable Arabic–English glossary
@@ -120,7 +122,7 @@ with edits) or reject via the cookie-authenticated `POST /api/admin/review`.
 
 ## Deploy
 
-CI runs lint + typecheck + build (`.github/workflows/ci.yml`). Deployment to
+CI runs lint + typecheck + test + build (`.github/workflows/ci.yml`). Deployment to
 Cloudflare Workers happens in `.github/workflows/deploy.yml`, which **applies
 database migrations**, sets the Worker secrets, deploys, and smoke-checks the
 result.

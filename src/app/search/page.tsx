@@ -1,4 +1,4 @@
-import { db, articles } from "@/db";
+import { db, articles, publicArticlePath } from "@/db";
 import { desc, sql } from "drizzle-orm";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -7,12 +7,10 @@ import {
   Container,
   EmptyState,
   PageHeader,
-  type ArticleSummary,
 } from "@/components/ui";
 import { ARTICLE_TYPES, TYPE_LABELS_PLURAL } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
-export const revalidate = 300;
 
 export const metadata: Metadata = {
   title: "البحث",
@@ -23,27 +21,29 @@ export const metadata: Metadata = {
 export default async function SearchPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; type?: string }>;
+  searchParams: Promise<{ q?: string | string[]; type?: string }>;
 }) {
   const { q, type } = await searchParams;
-  const query = (q ?? "").trim();
+  const query = ((Array.isArray(q) ? q[0] : q) ?? "").trim();
   const active = ARTICLE_TYPES.includes(type as never) ? type : undefined;
 
-  let results: ArticleSummary[] = [];
+  let results: {
+    id: string;
+    path: string;
+    titleAr: string;
+    excerptAr: string | null;
+    imageUrl: string | null;
+  }[] = [];
   if (query) {
     try {
       const pattern = `%${query.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-      results = (await db
+      results = await db
         .select({
           id: articles.id,
-          slug: articles.slug,
+          path: publicArticlePath,
           titleAr: articles.titleAr,
           excerptAr: articles.excerptAr,
-          type: articles.type,
-          publishedAt: articles.publishedAt,
-          confidenceScore: articles.confidenceScore,
           imageUrl: articles.imageUrl,
-          imageAlt: articles.imageAlt,
         })
         .from(articles)
         .where(
@@ -52,7 +52,7 @@ export default async function SearchPage({
               ${active ? sql`AND type = ${active}::article_type` : sql``}`,
         )
         .orderBy(desc(articles.publishedAt))
-        .limit(40)) as ArticleSummary[];
+        .limit(40);
     } catch {
       // DB not configured yet — show the empty form
     }
@@ -61,13 +61,13 @@ export default async function SearchPage({
   return (
     <main>
       <PageHeader
-        eyebrow="search"
         title="البحث في الموقع"
-        lede="يشمل البحث العناوين والمقتطفات. ابدأ من الأعلى، أو تصفّح قسم الأخبار كاملًا."
+        lede="ابحث في عناوين المواد المنشورة ومقتطفاتها."
       />
 
       <Container width="narrow" className="pb-16">
         <form action="/search" className="flex flex-wrap gap-3">
+          {active && <input type="hidden" name="type" value={active} />}
           <label htmlFor="q" className="sr-only">
             كلمة البحث
           </label>
@@ -77,7 +77,7 @@ export default async function SearchPage({
             type="search"
             defaultValue={query}
             placeholder="اكتب كلمة أو اسم منتج…"
-            className="flex-1 min-w-56 border border-ink-line bg-ink-raise px-4 py-3 text-sm placeholder:text-paper-dim focus:border-signal focus:outline-none transition-colors"
+            className="flex-1 min-w-0 border border-ink-line bg-ink-raise px-4 py-3 text-sm placeholder:text-paper-dim focus:border-signal focus:outline-none transition-colors"
           />
           <button
             type="submit"
@@ -88,8 +88,8 @@ export default async function SearchPage({
         </form>
 
         {active && (
-          <p className="mt-4 font-mono text-xs text-paper-dim" dir="ltr">
-            filter: type = {active}
+          <p className="mt-4 text-sm text-paper-dim">
+            ضمن {TYPE_LABELS_PLURAL[active]} · <Link href={`/search?q=${encodeURIComponent(query)}`} className="text-signal">إلغاء التصفية</Link>
           </p>
         )}
 
@@ -119,13 +119,13 @@ export default async function SearchPage({
           </div>
         ) : (
           <div className="mt-10">
-            <p className="font-mono text-xs text-paper-dim mb-6" dir="ltr">
-              {`${results.length} result(s) for "${query}"`}
+            <p className="text-sm text-paper-dim mb-4">
+              نتائج البحث عن «<bdi>{query}</bdi>» ({results.length})
             </p>
             <ul className="divide-y divide-ink-line border-y border-ink-line">
               {results.map((r) => (
                 <li key={r.id} className="py-5">
-                  <Link href={`/news/${r.slug}`} className="group flex gap-5">
+                  <Link href={r.path} className="group flex gap-5">
                     <ArticleThumbnail article={r} />
                     <div className="min-w-0">
                       <span className="font-semibold group-hover:text-signal transition-colors">

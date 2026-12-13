@@ -36,6 +36,13 @@
       "when": 1791300000000,
       "tag": "0004_contact_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797175625317,
+      "tag": "0005_article_seo",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  async rewrites() {
+    return [{ source: "/:key.txt", destination: "/api/indexnow/:key" }];
+  },
   async redirects() {
     return [
       // Glossary-type guides live under /glossary/{slug}; the old /news/{slug}

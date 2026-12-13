@@ -24,15 +24,15 @@ const labelCls = "block mb-1.5 text-xs font-mono text-paper-dim";
 export default async function ContactPage({
   searchParams,
 }: {
-  searchParams: Promise<{ sent?: string; error?: string; from?: string }>;
+  searchParams: Promise<{ sent?: string; error?: string; kind?: string; from?: string }>;
 }) {
-  const { sent, error, from } = await searchParams;
+  const { sent, error, from, kind } = await searchParams;
+  const correction = kind === "correction";
 
   if (sent === "1") {
     return (
       <main>
         <PageHeader
-          eyebrow="تمّ الاستلام"
           title="وصلنا طلبك"
           lede="سنقرأ طلبك ونردّ عليك على البريد الذي كتبته. إن كان الأمر عاجلاً، اذكر ذلك في الرسالة."
         >
@@ -56,9 +56,8 @@ export default async function ContactPage({
   return (
     <main>
       <PageHeader
-        eyebrow="التواصل"
-        title="ابنِ وكيلاً يعمل لفريقك"
-        lede="نصمّم ونبني أنظمة وكلاء للشركات والأفراد فوق لانغ تشين (LangChain) ولانغ غراف (LangGraph) — من إثبات المفهوم في أسبوع إلى نظام إنتاجي يُشغَّل يومياً. اكتب لنا وضعك، وسنردّ بما يناسبه."
+        title={correction ? "أبلغ عن خطأ" : "ابنِ وكيلاً يعمل لفريقك"}
+        lede={correction ? "اذكر موضع الخطأ والتصحيح المقترح، وأرفق رابط المصدر إن أمكن." : "نصمّم ونبني أنظمة وكلاء للشركات والأفراد فوق لانغ تشين (LangChain) ولانغ غراف (LangGraph) — من إثبات المفهوم في أسبوع إلى نظام إنتاجي يُشغَّل يومياً. اكتب لنا وضعك، وسنردّ بما يناسبه."}
       />
 
       <Container width="narrow" className="pb-20">
@@ -73,7 +72,7 @@ export default async function ContactPage({
           <input type="hidden" name="from" value={from?.slice(0, 255) ?? ""} />
 
           {error ? (
-            <p className="border border-signal/60 bg-signal/10 px-4 py-3 text-sm text-signal">
+            <p className="border border-warn/60 bg-warn/10 px-4 py-3 text-sm text-warn">
               {ERROR_TEXT[error] ?? ERROR_TEXT.failed}
             </p>
           ) : null}
@@ -120,7 +119,7 @@ export default async function ContactPage({
               id="kind"
               name="kind"
               className={inputCls}
-              defaultValue="agent"
+              defaultValue={correction ? "correction" : "agent"}
             >
               {KINDS.map((k) => (
                 <option key={k.value} value={k.value}>
@@ -142,7 +141,7 @@ export default async function ContactPage({
               maxLength={4000}
               rows={6}
               className={inputCls}
-              placeholder="صف المشكلة التي يحلّها الوكيل، ومن سيستخدمه، وما لديكم من أنظمة قائمة."
+              placeholder="اكتب تفاصيل طلبك هنا…"
             />
           </div>
 
@@ -174,11 +173,10 @@ export default async function ContactPage({
 
           <p className="text-paper-dim text-xs leading-relaxed">
             نستعمل بريدك للردّ على هذا الطلب فقط. لا نضيفك إلى قائمة بريدية ولا
-            نشارك بياناتك. إن كان طلبك تصحيحاً لمقال، الضبط الأدق هو{" "}
+            نشارك بياناتك. للاطلاع على التصحيحات المنشورة، راجع{" "}
             <Link href="/corrections" className="text-signal hover:underline">
               سجل التصحيحات
-            </Link>{" "}
-            لأنه يُنشر علناً.
+            </Link>.
           </p>
         </form>
       </Container>

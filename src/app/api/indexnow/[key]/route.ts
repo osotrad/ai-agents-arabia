@@ -8,7 +8,7 @@ export async function GET(
 ) {
   const { key } = await params;
   const secret = indexNowKey();
-  if (!secret || key !== `${secret}.txt`) {
+  if (!secret || key !== secret) {
     return new NextResponse("not found", { status: 404 });
   }
   return new NextResponse(secret, {

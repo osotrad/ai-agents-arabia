@@ -30,9 +30,6 @@ export default function NotFound() {
             </Link>
           ))}
         </div>
-        <p className="mt-10 font-mono text-xs text-paper-dim" dir="ltr">
-          {"// rss: /feed.xml · api: /api/v1/context"}
-        </p>
       </Container>
     </main>
   );

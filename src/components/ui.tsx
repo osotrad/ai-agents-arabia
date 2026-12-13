@@ -1,7 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import {
-  confidenceLabel,
   isoDate,
   typeAccent,
   typeLabel,
@@ -48,24 +47,23 @@ export function Eyebrow({
 
 /** Consistent header block for every inner page. */
 export function PageHeader({
-  eyebrow,
+  width = "narrow",
   title,
   lede,
   children,
 }: {
-  eyebrow: string;
+  width?: "wide" | "narrow";
   title: string;
   lede?: ReactNode;
   children?: ReactNode;
 }) {
   return (
-    <Container width="narrow" className="pt-14 pb-10">
-      <Eyebrow>{eyebrow}</Eyebrow>
-      <h1 className="mt-3 text-3xl sm:text-4xl font-bold leading-tight">
+    <Container width={width} className="pt-8 pb-6 sm:pt-10 sm:pb-8">
+      <h1 className="text-3xl sm:text-4xl font-bold leading-tight">
         {title}
       </h1>
       {lede && (
-        <p className="mt-4 text-lg text-paper-dim leading-relaxed">{lede}</p>
+        <p className="mt-3 max-w-2xl text-paper-dim leading-relaxed">{lede}</p>
       )}
       {children}
     </Container>
@@ -77,22 +75,15 @@ export function SectionHeading({
   title,
   href,
   linkLabel = "الكل",
-  count,
 }: {
   title: string;
   href?: string;
   linkLabel?: string;
-  count?: number;
 }) {
   return (
-    <div className="flex items-baseline justify-between gap-4 border-b border-ink-line pb-3 mb-8">
+    <div className="flex items-baseline justify-between gap-4 border-b border-ink-line pb-3 mb-5">
       <h2 className="font-display text-xl font-bold tracking-tight">
         {title}
-        {count !== undefined && (
-          <span className="font-mono text-xs text-paper-dim ms-3" dir="ltr">
-            {count}
-          </span>
-        )}
       </h2>
       {href && (
         <Link
@@ -109,7 +100,7 @@ export function SectionHeading({
 export function TypeBadge({ type }: { type: string }) {
   return (
     <span
-      className={`inline-block border px-2 py-0.5 font-mono text-[11px] leading-5 ${typeAccent(type)}`}
+      className={`inline-block border px-2 py-0.5 font-mono text-xs leading-5 ${typeAccent(type)}`}
     >
       {typeLabel(type)}
     </span>
@@ -141,46 +132,36 @@ export interface ArticleSummary {
   excerptAr?: string | null;
   type: string;
   publishedAt?: Date | string | null;
-  confidenceScore?: number | null;
   imageUrl?: string | null;
   imageAlt?: string | null;
 }
 
-/**
- * Card thumbnail. Intrinsic dimensions are unknown (the agent uploaded the
- * bytes), so the box is fixed by aspect-ratio and the image is cropped —
- * that keeps rows from reflowing as images arrive.
- */
+/** Keep technical diagrams visible without cropping. */
 export function ArticleThumbnail({
   article,
-  size = "sm",
-  priority = false,
 }: {
-  article: Pick<ArticleSummary, "imageUrl" | "imageAlt" | "titleAr">;
-  size?: "sm" | "md";
-  priority?: boolean;
+  article: Pick<ArticleSummary, "imageUrl">;
 }) {
   if (!article.imageUrl) return null;
-  const box = size === "md" ? "h-44 sm:h-56" : "h-20 w-28 sm:h-24 sm:w-36";
   return (
-    <div className={`${box} shrink-0 overflow-hidden bg-ink-raise border border-ink-line`}>
+    <div className="w-20 h-16 sm:w-36 sm:h-24 shrink-0 bg-ink-raise border border-ink-line">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={article.imageUrl}
-        alt={article.imageAlt ?? ""}
-        loading={priority ? "eager" : "lazy"}
+        alt=""
+        loading="lazy"
         decoding="async"
-        className="h-full w-full object-cover"
+        className="h-full w-full object-contain"
       />
     </div>
   );
 }
 
-/** Row used in list pages — thumbnail, type, date, title, excerpt, confidence. */
+/** Row used in list pages — thumbnail, type, date, title and excerpt. */
 export function ArticleRow({ article }: { article: ArticleSummary }) {
   return (
     <li className="group relative">
-      <Link href={`/news/${article.slug}`} className="flex gap-5 py-6">
+      <Link href={`/news/${article.slug}`} className="flex gap-3 py-5 sm:gap-5">
         <ArticleThumbnail article={article} />
         <div className="min-w-0 flex-1">
           <MetaRow
@@ -188,15 +169,11 @@ export function ArticleRow({ article }: { article: ArticleSummary }) {
             items={[
               <TypeBadge key="t" type={article.type} />,
               <span key="d">{isoDate(article.publishedAt)}</span>,
-              <span key="c">
-                {"conf "}
-                {confidenceLabel(article.confidenceScore)}
-              </span>,
             ]}
           />
-          <h3 className="text-lg font-semibold leading-snug transition-colors group-hover:text-signal">
+          <h2 className="text-lg font-semibold leading-snug transition-colors group-hover:text-signal">
             {article.titleAr}
-          </h3>
+          </h2>
           {article.excerptAr && (
             <p className="mt-2 text-sm text-paper-dim leading-relaxed line-clamp-2">
               {article.excerptAr}
@@ -205,84 +182,6 @@ export function ArticleRow({ article }: { article: ArticleSummary }) {
         </div>
       </Link>
     </li>
-  );
-}
-
-/** Card used in grids — the article's own "front page". */
-export function ArticleCard({
-  article,
-  featured = false,
-}: {
-  article: ArticleSummary;
-  featured?: boolean;
-}) {
-  return (
-    <article
-      className={`group relative flex flex-col border border-ink-line bg-ink-raise/60 transition-colors hover:border-signal/50 ${
-        featured ? "p-7" : "p-5"
-      }`}
-    >
-      <ArticleThumbnail article={article} size={featured ? "md" : "sm"} priority={featured} />
-      <MetaRow
-        className="mt-4 mb-3"
-        items={[
-          <TypeBadge key="t" type={article.type} />,
-          <span key="d">{isoDate(article.publishedAt)}</span>,
-        ]}
-      />
-      <h3
-        className={`font-semibold leading-snug transition-colors group-hover:text-signal ${
-          featured ? "text-2xl" : "text-base"
-        }`}
-      >
-        <Link href={`/news/${article.slug}`}>
-          <span className="absolute inset-0" aria-hidden="true" />
-          {article.titleAr}
-        </Link>
-      </h3>
-      {article.excerptAr && (
-        <p
-          className={`mt-3 text-paper-dim leading-relaxed line-clamp-3 ${
-            featured ? "text-base" : "text-sm"
-          }`}
-        >
-          {article.excerptAr}
-        </p>
-      )}
-    </article>
-  );
-}
-
-/** Hairline divider in the site's voice. */
-export function Rule({ className = "" }: { className?: string }) {
-  return (
-    <div
-      className={`font-mono text-[11px] text-paper-dim/70 leading-none ${className}`}
-      dir="ltr"
-    >
-      {"// "}
-      {"─".repeat(40)}
-    </div>
-  );
-}
-
-export function Stat({
-  value,
-  label,
-  hint,
-}: {
-  value: ReactNode;
-  label: string;
-  hint?: string;
-}) {
-  return (
-    <div className="border border-ink-line bg-ink-raise/40 p-5">
-      <p className="font-display text-3xl font-bold text-signal tabular-nums">
-        {value}
-      </p>
-      <p className="mt-1 text-sm font-medium">{label}</p>
-      {hint && <p className="mt-1 text-xs text-paper-dim">{hint}</p>}
-    </div>
   );
 }
 

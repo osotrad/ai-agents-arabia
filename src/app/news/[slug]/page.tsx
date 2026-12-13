@@ -7,25 +7,18 @@ import {
   ArticleThumbnail,
   Container,
   MetaRow,
-  TypeBadge,
   type ArticleSummary,
 } from "@/components/ui";
-import {
-  confidenceLabel,
-  formatDate,
-  isoDate,
-  timeAgo,
-  typeLabel,
-} from "@/lib/format";
+import { formatDate, isoDate, typeLabel } from "@/lib/format";
+import { cache } from "react";
 import { canonicalUrl, siteName } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
-export const revalidate = 300;
 
 type Params = { params: Promise<{ slug: string }> };
 
 /** Load a published article; returns null (never throws) if the DB is down. */
-async function getArticle(slug: string) {
+const getArticle = cache(async (slug: string) => {
   try {
     const [a] = await db
       .select()
@@ -36,7 +29,7 @@ async function getArticle(slug: string) {
   } catch {
     return null;
   }
-}
+});
 
 interface SourceLink {
   url: string;
@@ -96,7 +89,6 @@ async function getRelated(article: { id: string; type: string }): Promise<
         excerptAr: articles.excerptAr,
         type: articles.type,
         publishedAt: articles.publishedAt,
-        confidenceScore: articles.confidenceScore,
         imageUrl: articles.imageUrl,
         imageAlt: articles.imageAlt,
       })
@@ -159,16 +151,15 @@ export default async function ArticlePage({ params }: Params) {
     getRelated(a),
   ]);
 
-  // One domain row can back several claims; show each source once.
-  const domains = [...new Set(srcs.map((s) => s.domain))];
+  const sourceCount = new Set(srcs.map((s) => s.url)).size;
 
   const origin = canonicalUrl().replace(/\/+$/, "");
   const articleUrl = `${origin}/news/${a.slug}`;
 
   return (
     <main>
-      <Container width="reading" className="pt-10">
-        <nav className="font-mono text-xs text-paper-dim mb-8">
+      <Container width="reading" className="pt-7">
+        <nav className="font-mono text-xs text-paper-dim mb-5">
           <Link href="/news" className="hover:text-signal transition-colors">
             الأخبار
           </Link>
@@ -177,9 +168,8 @@ export default async function ArticlePage({ params }: Params) {
         </nav>
 
         <article>
-          <header className="mb-10 pb-8 border-b border-ink-line">
-            <EyebrowRow type={a.type} publishedAt={a.publishedAt} />
-            <h1 className="mt-4 text-3xl sm:text-4xl font-bold leading-tight">
+          <header className="mb-6">
+            <h1 className="text-3xl sm:text-4xl font-bold leading-snug">
               {a.titleAr}
             </h1>
             {a.excerptAr && (
@@ -191,19 +181,13 @@ export default async function ArticlePage({ params }: Params) {
               className="mt-6"
               items={[
                 <span key="pub">
-                  نُشر {formatDate(a.publishedAt)} · {timeAgo(a.publishedAt)}
+                  نُشر {formatDate(a.publishedAt)}
                 </span>,
-                <span key="conf">
-                  {"confidence "}
-                  {confidenceLabel(a.confidenceScore)}
-                </span>,
-                <span key="ver">
-                  {domains.length} {domains.length === 1 ? "مصدر" : "مصادر"}
-                </span>,
+                <span key="sources">عدد المصادر {sourceCount}</span>,
                 ...(a.recheckAfter
                   ? [
                       <span key="recheck">
-                        {"recheck "}
+                        {"المراجعة التالية "}
                         {isoDate(a.recheckAfter)}
                       </span>,
                     ]
@@ -212,21 +196,15 @@ export default async function ArticlePage({ params }: Params) {
             />
           </header>
 
-          {/*
-            Header image, rendered by the page component rather than living in
-            `bodyMd`, so the markdown sanitizer is never involved. Constrained to
-            a 16:9 crop and inset rather than full-bleed, so it reads as a
-            thumbnail next to the title. `alt` falls back to the title.
-          */}
           {a.imageUrl && (
-            <figure className="mt-8">
+            <figure className="mb-7">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={a.imageUrl}
                 alt={a.imageAlt ?? a.titleAr}
                 loading="eager"
                 decoding="async"
-                className="w-full aspect-[16/9] max-h-80 object-cover border border-ink-line bg-ink-raise"
+                className="w-full h-auto object-contain border border-ink-line bg-ink-raise"
               />
             </figure>
           )}
@@ -271,7 +249,7 @@ export default async function ArticlePage({ params }: Params) {
                         rel="noopener noreferrer"
                         className="text-signal hover:underline font-medium break-words"
                       >
-                        {s.title ?? s.domain} ↗
+                        {s.title ?? s.domain}
                       </a>
                       <p className="font-mono text-[11px] text-paper-dim mt-0.5" dir="ltr">
                         {s.domain}
@@ -287,11 +265,11 @@ export default async function ArticlePage({ params }: Params) {
           )}
 
           <footer className="mt-12 pt-8 border-t border-ink-line flex flex-wrap items-center justify-between gap-4">
-            <p className="font-mono text-[11px] text-paper-dim" dir="ltr">
-              {`// version ${a.version} · updated ${isoDate(a.updatedAt)}`}
+            <p className="text-xs text-paper-dim">
+              الإصدار {a.version} · آخر تحديث {formatDate(a.updatedAt)}
             </p>
             <div className="flex gap-4 text-xs">
-              <Link href="/corrections" className="text-paper-dim hover:text-signal transition-colors">
+              <Link href={`/contact?kind=correction&from=${a.slug}`} className="text-paper-dim hover:text-signal transition-colors">
                 أبلغ عن خطأ
               </Link>
               <Link href="/standards" className="text-paper-dim hover:text-signal transition-colors">
@@ -342,7 +320,7 @@ export default async function ArticlePage({ params }: Params) {
         dangerouslySetInnerHTML={{
           __html: JSON.stringify({
             "@context": "https://schema.org",
-            "@type": "NewsArticle",
+            "@type": a.type === "news" ? "NewsArticle" : "Article",
             headline: a.titleAr,
             description:
               a.metaDescription?.trim() || a.excerptAr || undefined,
@@ -362,7 +340,7 @@ export default async function ArticlePage({ params }: Params) {
               url: origin,
             },
             citation: [...new Set(srcs.map((s) => s.url))],
-          }),
+          }).replace(/</g, "\\u003c"),
         }}
       />
     </main>
@@ -376,20 +354,3 @@ const TYPE_LABELS_PLURAL_SECTION: Record<string, string> = {
   review: "مراجعات أخرى",
   glossary: "مواد أخرى",
 };
-
-function EyebrowRow({
-  type,
-  publishedAt,
-}: {
-  type: string;
-  publishedAt: Date | null;
-}) {
-  return (
-    <div className="flex items-center gap-3">
-      <TypeBadge type={type} />
-      <span className="font-mono text-xs text-paper-dim" dir="ltr">
-        {type} · {isoDate(publishedAt)}
-      </span>
-    </div>
-  );
-}

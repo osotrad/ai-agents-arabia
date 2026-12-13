@@ -116,6 +116,7 @@ export default async function AdminReviewPage({
             </h1>
           </div>
           <form action="/api/admin/session" method="post">
+            <input type="hidden" name="action" value="logout" />
             <button
               type="submit"
               className="border border-ink-line px-4 py-2 text-xs text-paper-dim hover:border-warn hover:text-warn transition-colors"
@@ -154,7 +155,7 @@ export default async function AdminReviewPage({
               >
                 <div className="flex flex-wrap items-start justify-between gap-4 mb-3">
                   <div className="min-w-0">
-                    <p className="font-mono text-[11px] text-signal">
+                    <p className="break-all font-mono text-xs text-signal">
                       {typeLabel(a.type)} · {a.slug}
                     </p>
                     <h2 className="mt-1.5 text-lg font-bold">{a.titleAr}</h2>
@@ -178,7 +179,7 @@ export default async function AdminReviewPage({
                   <summary className="cursor-pointer text-signal select-none">
                     عرض النص الكامل
                   </summary>
-                  <pre className="whitespace-pre-wrap font-sans text-paper-dim mt-4 leading-loose border-t border-ink-line pt-4">
+                  <pre className="whitespace-pre-wrap wrap-anywhere font-sans text-paper-dim mt-4 leading-loose border-t border-ink-line pt-4">
                     {a.bodyMd}
                   </pre>
                 </details>
