@@ -43,6 +43,13 @@
       "when": 1797175625317,
       "tag": "0005_article_seo",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797195452740,
+      "tag": "0006_claim_excerpt",
+      "breakpoints": true
     }
   ]
 }

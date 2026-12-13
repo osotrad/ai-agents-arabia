@@ -1,0 +1,1 @@
+ALTER TABLE "article_sources" ADD COLUMN "excerpt" text;
