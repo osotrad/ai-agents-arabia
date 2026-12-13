@@ -12,6 +12,7 @@ const ALLOWED_TAGS = [
   "h3",
   "h4",
   "p",
+  "img",
   "a",
   "ul",
   "ol",
@@ -46,6 +47,40 @@ function isInternalHref(href: string | undefined): boolean {
   return href === SITE_ORIGIN || href.startsWith(`${SITE_ORIGIN}/`);
 }
 
+// Public cloud name, not an API credential. Only direct, versioned uploads
+// from this account are embedded. Reject fetch URLs, transformations and SVG.
+const IMAGE_ROOT = "https://res.cloudinary.com/i1ao4qot/image/upload/";
+
+function isArticleImage(src: string | undefined): boolean {
+  if (!src?.startsWith(IMAGE_ROOT)) return false;
+  try {
+    const path = decodeURIComponent(src.slice(IMAGE_ROOT.length));
+    return /^v[0-9]+\/[\p{L}\p{M}0-9_ /-]+\.(?:webp|jpe?g|png|avif)$/u.test(path);
+  } catch {
+    return false;
+  }
+}
+
+/** Count occurrences, including repeated images and legacy HTML-only images. */
+function inlineImages(html: string): Map<string, number> {
+  const counts = new Map<string, number>();
+  sanitizeHtml(html, {
+    onOpenTag(name, { src }) {
+      if (name === "img" && src) counts.set(src, (counts.get(src) ?? 0) + 1);
+    },
+  });
+  return counts;
+}
+
+export function losesInlineImage(previous: string | null, next: string): boolean {
+  if (!previous || !/<img\b/i.test(previous)) return false;
+  const remaining = inlineImages(next);
+  for (const [src, n] of inlineImages(previous)) {
+    if ((remaining.get(src) ?? 0) < n) return true;
+  }
+  return false;
+}
+
 /** Sanitize an HTML string produced from markdown. */
 export function sanitizeArticleHtml(html: string): string {
   return sanitizeHtml(html, {
@@ -53,9 +88,13 @@ export function sanitizeArticleHtml(html: string): string {
     allowedAttributes: {
       a: ["href", "title", "rel", "target"],
       code: ["class"],
+      img: ["src", "alt", "loading", "decoding"],
     },
     allowedSchemes: ["http", "https", "mailto"],
+    exclusiveFilter: ({ tag, attribs }) =>
+      tag === "img" && (!isArticleImage(attribs.src) || !attribs.alt?.trim()),
     transformTags: {
+      img: sanitizeHtml.simpleTransform("img", { loading: "lazy", decoding: "async" }),
       a: (tagName, attribs) => {
         // Internal links: plain followed links in the same tab, so they pass
         // link equity and keep readers on the site. Any rel/target an author

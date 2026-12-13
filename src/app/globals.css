@@ -92,6 +92,7 @@ button {
 
 /* Arabic article prose — tuned for the narrower reading column. */
 .prose-ar > *:first-child { margin-top: 0; }
+.prose-ar img { max-width: 100%; height: auto; margin: 1.5em auto; }
 .prose-ar p { margin-bottom: 1.35em; }
 .prose-ar h2 { font-size: 1.5rem; font-weight: 700; margin: 2em 0 0.7em; line-height: 1.4; }
 .prose-ar h3 { font-size: 1.2rem; font-weight: 600; margin: 1.6em 0 0.5em; line-height: 1.5; }

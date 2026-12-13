@@ -8,7 +8,7 @@ import {
   corrections,
 } from "@/db";
 import { and, desc, eq, sql } from "drizzle-orm";
-import { renderMarkdown, slugify } from "./sanitize";
+import { losesInlineImage, renderMarkdown, slugify } from "./sanitize";
 import { sha256Hex } from "./hash";
 import { recordAudit, type AuditActor } from "./audit";
 import { revalidateArticle, revalidateGlossary } from "./revalidate";
@@ -401,6 +401,48 @@ export async function createArticle(input: ArticleInput, actor: AuditActor) {
   return { article, warnings, sources: resolved };
 }
 
+/** Normal edits and approval edits must protect the same published images. */
+async function saveEdit(
+  article: typeof articles.$inferSelect,
+  updates: Partial<typeof articles.$inferInsert>,
+  markdown: string | undefined,
+  changedBy: "human" | "agent",
+  reason: string,
+) {
+  if (markdown !== undefined) {
+    const html = await renderMarkdown(markdown);
+    // Some historic images exist only in HTML. Compare against the page readers see.
+    if (losesInlineImage(article.bodyHtml, html)) {
+      throw new ContentError(
+        "توقّف الحفظ لحماية صورة مضمّنة. راجع روابط الصور وأوصافها في النص قبل إعادة المحاولة.",
+        409,
+        { reason: "inline_image_loss" },
+      );
+    }
+    updates.bodyMd = markdown;
+    updates.bodyHtml = html;
+    updates.version = article.version + 1;
+  }
+
+  // A concurrent editor might have added an image since the read. Save only
+  // the version we checked, and write its revision in the same SQL statement.
+  const write = db.update(articles).set(updates).where(and(
+    eq(articles.id, article.id),
+    eq(articles.version, article.version),
+    eq(articles.status, article.status),
+  )).returning();
+  const saved = db.$with("saved_article").as(write);
+  const snapshot = db.$with("snapshot", {}).as(sql`
+    insert into ${revisions} (article_id, version, body_md, changed_by, reason)
+    select id, ${article.version}, ${article.bodyMd}, ${changedBy}, ${reason} from saved_article
+  `);
+  const [updated] = markdown === undefined
+    ? await write
+    : await db.with(saved, snapshot).select().from(saved);
+  if (!updated) throw new ContentError("تغيّر المقال أثناء التحرير. أعد فتحه قبل الحفظ.", 409);
+  return updated;
+}
+
 /** Patch an existing article; body edits create a revision. */
 export async function updateArticle(
   id: string,
@@ -414,7 +456,7 @@ export async function updateArticle(
     .limit(1);
   if (!a) throw new ContentError("article not found", 404);
 
-  const updates: Record<string, unknown> = { updatedAt: new Date() };
+  const updates: Partial<typeof articles.$inferInsert> = { updatedAt: new Date() };
   if (patch.titleAr !== undefined) updates.titleAr = patch.titleAr;
   if (patch.excerptAr !== undefined) updates.excerptAr = patch.excerptAr;
   if (patch.imageUrl !== undefined) updates.imageUrl = patch.imageUrl;
@@ -424,24 +466,9 @@ export async function updateArticle(
   if (patch.confidenceScore !== undefined)
     updates.confidenceScore = patch.confidenceScore;
 
-  if (patch.bodyMd !== undefined) {
-    updates.bodyMd = patch.bodyMd;
-    updates.bodyHtml = await renderMarkdown(patch.bodyMd);
-    updates.version = a.version + 1;
-    await db.insert(revisions).values({
-      articleId: a.id,
-      version: a.version,
-      bodyMd: a.bodyMd,
-      changedBy: actor === "human" ? "human" : "agent",
-      reason: patch.reason ?? "edit",
-    });
-  }
-
-  const [updated] = await db
-    .update(articles)
-    .set(updates as never)
-    .where(eq(articles.id, id))
-    .returning();
+  const updated = await saveEdit(
+    a, updates, patch.bodyMd, actor === "human" ? "human" : "agent", patch.reason ?? "edit",
+  );
 
   if (updated.status === "published") revalidateArticle(updated.slug);
   await recordAudit({
@@ -884,7 +911,7 @@ export async function reviewArticle(
   // other write path — otherwise the queue becomes a cap bypass.
   await assertPublishCap();
 
-  const updates: Record<string, unknown> = {
+  const updates: Partial<typeof articles.$inferInsert> = {
     status: "published",
     publishedAt: new Date(),
     recheckAfter: recheckDate(a.type),
@@ -892,24 +919,9 @@ export async function reviewArticle(
   };
   if (input.edits?.titleAr) updates.titleAr = input.edits.titleAr;
   if (input.edits?.excerptAr !== undefined) updates.excerptAr = input.edits.excerptAr;
-  if (input.edits?.bodyMd) {
-    updates.bodyMd = input.edits.bodyMd;
-    updates.bodyHtml = await renderMarkdown(input.edits.bodyMd);
-    updates.version = a.version + 1;
-    await db.insert(revisions).values({
-      articleId: a.id,
-      version: a.version,
-      bodyMd: a.bodyMd,
-      changedBy: "human",
-      reason: input.reason ?? "edit on approval",
-    });
-  }
-
-  const [updated] = await db
-    .update(articles)
-    .set(updates as never)
-    .where(eq(articles.id, a.id))
-    .returning();
+  const updated = await saveEdit(
+    a, updates, input.edits?.bodyMd, "human", input.reason ?? "edit on approval",
+  );
 
   await recordAudit({
     actor,
