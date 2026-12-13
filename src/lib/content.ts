@@ -1,3 +1,4 @@
+import { figures, assessNews, loadEvidence, normalizeUrl, type Evidence } from "./editorial";
 import { searchPublished } from "./discovery";
 import {
   db,
@@ -46,23 +47,33 @@ const MIN_SOURCES_NEWS = 2;
 /** Share of a claim's comparable words that must appear in its excerpt. */
 const MIN_LEXICAL_OVERLAP = 0.2;
 
-function recheckDate(type: string, override?: string): Date {
-  if (override) return new Date(override);
+function recheckDate(type: string): Date {
   const days = RECHECK_DAYS[type] ?? DEFAULT_RECHECK_DAYS;
   return new Date(Date.now() + days * 24 * 3600 * 1000);
 }
 
-function normalizeUrl(u: string): string {
-  try {
-    const url = new URL(u);
-    url.hash = "";
-    for (const k of [...url.searchParams.keys()]) {
-      if (k.startsWith("utm_") || k === "ref") url.searchParams.delete(k);
+type EditorialText = Pick<ArticleInput, "type" | "titleAr" | "bodyMd"> & {
+  excerptAr?: string | null;
+};
+
+function editorialIssues(article: EditorialText, links: Evidence[], reviewed = false) {
+  if (article.type === "news") {
+    const result = assessNews([article.titleAr, article.excerptAr, article.bodyMd].join("\n"), links);
+    if (result.needsReview && !reviewed) {
+      result.errors.push("المراجع من نطاق واحد. اطلب من المحرّر مراجعة استقلال المصادر.");
     }
-    return url.toString();
-  } catch {
-    return u;
+    return result.errors;
   }
+  if (!reviewed && (article.type === "explainer" || article.type === "review")) {
+    return ["يلزم اعتماد المحرّر من قائمة المراجعة قبل نشر الشرح أو المراجعة."];
+  }
+  return [];
+}
+
+async function assertPublishable(article: EditorialText & { id: string }, reviewed = false) {
+  const links = article.type === "news" ? await loadEvidence([article.id]) : [];
+  const errors = editorialIssues(article, links, reviewed);
+  if (errors.length) throw new ContentError(errors[0], 422, { errors });
 }
 
 function domainOf(u: string): string {
@@ -85,7 +96,10 @@ export function validateArticleInput(input: ArticleInput): {
   const warnings: string[] = [];
 
   const distinctSources = new Set(input.sources.map((s) => normalizeUrl(s.url)));
-  if (input.type === "news" && distinctSources.size < MIN_SOURCES_NEWS) {
+  if (distinctSources.size !== input.sources.length && input.status === "published") {
+    errors.push("أدرج كل رابط مرة واحدة واربط به الادعاءات المطابقة.");
+  }
+  if (input.status === "pending_review" && input.type === "news" && distinctSources.size < MIN_SOURCES_NEWS) {
     errors.push(
       `type "news" requires at least ${MIN_SOURCES_NEWS} sources with distinct URLs (got ${distinctSources.size})`,
     );
@@ -101,13 +115,22 @@ export function validateArticleInput(input: ArticleInput): {
     }
   }
 
-  // Numbers/dates in the body should be traceable to a provided excerpt.
+  const links = input.claims.flatMap(c => {
+    const source = input.sources[c.sourceIndex];
+    return source ? [{ claim: c.claim, url: source.url, excerpt: source.excerpt ?? null }] : [];
+  });
+  const issues = editorialIssues(input, links);
+  if (input.status === "published") errors.push(...issues);
+  else if (input.type === "news") warnings.push(...issues);
+
   const excerpts = input.sources.map((s) => s.excerpt ?? "");
-  const numericTokens =
-    input.bodyMd.match(/[$€£]?\d[\d,]*(?:\.\d+)?[%$€£]?|\b20\d\d\b/g) ?? [];
-  for (const tok of new Set(numericTokens)) {
-    if (!excerpts.some((e) => e.includes(tok))) {
-      warnings.push(`number "${tok}" was not found in any source excerpt`);
+  // Retain the preflight warnings expected by draft and non-news writers.
+  if (input.type !== "news" || input.status !== "published") {
+    const known = figures(excerpts.join("\n"));
+    for (const n of figures(input.bodyMd)) {
+      if (!known.has(n)) {
+        warnings.push(`number "${n}" was not found in any source excerpt`);
+      }
     }
   }
 
@@ -295,8 +318,8 @@ async function upsertSources(
       .onConflictDoUpdate({
         target: sources.url,
         set: {
-          title: s.title,
-          rawExcerpt: s.excerpt,
+          // Legacy articles still read the shared source. A new claim owns
+          // its own excerpt, so never rewrite the original title or quote.
           fetchedAt: new Date(),
         },
       })
@@ -304,9 +327,8 @@ async function upsertSources(
         id: sources.id,
         url: sources.url,
         title: sources.title,
-        excerpt: sources.rawExcerpt,
       });
-    out.push(row);
+    out.push({ ...row, excerpt: s.excerpt?.trim() ?? "" });
   }
   return out;
 }
@@ -341,7 +363,7 @@ export async function createArticle(input: ArticleInput, actor: AuditActor) {
   const slug = await ensureUniqueSlug(input.slug ?? input.titleAr);
   const bodyHtml = await renderMarkdown(input.bodyMd);
 
-  const [article] = await db
+  const [created] = await db
     .insert(articles)
     .values({
       slug,
@@ -354,14 +376,9 @@ export async function createArticle(input: ArticleInput, actor: AuditActor) {
       bodyMd: input.bodyMd,
       bodyHtml,
       type: input.type,
-      status: input.status,
+      status: publish ? "draft" : input.status,
       confidenceScore: input.confidenceScore ?? null,
-      publishedAt: publish ? new Date() : null,
-      recheckAfter: publish
-        ? recheckDate(input.type, input.recheckAfter)
-        : input.recheckAfter
-          ? new Date(input.recheckAfter)
-          : null,
+      recheckAfter: input.recheckAfter ? new Date(input.recheckAfter) : null,
       embedding: input.embedding ?? null,
       createdBy: actor === "human" ? "human" : "agent",
     })
@@ -369,14 +386,15 @@ export async function createArticle(input: ArticleInput, actor: AuditActor) {
 
   const links = new Map<
     string,
-    { articleId: string; sourceId: string; claim: string }
+    typeof articleSources.$inferInsert
   >();
   for (const c of input.claims) {
     const src = resolved[c.sourceIndex];
     if (!src) continue;
     links.set(`${src.id}::${c.claim}`, {
-      articleId: article.id,
+      articleId: created.id,
       sourceId: src.id,
+      excerpt: src.excerpt,
       claim: c.claim,
     });
   }
@@ -384,22 +402,26 @@ export async function createArticle(input: ArticleInput, actor: AuditActor) {
     await db.insert(articleSources).values([...links.values()]);
   }
 
+  // Never expose a partially written article if inserting links fails.
   await recordAudit({
     actor,
     action: "article.create",
     targetType: "article",
-    targetId: article.id,
+    targetId: created.id,
     metadata: {
       slug,
       type: input.type,
-      status: input.status,
+      status: created.status,
       sources: resolved.length,
       warnings,
     },
   });
 
-  if (publish) await afterPublish(slug);
-  return { article, warnings, sources: resolved };
+  const article = publish ? await publishArticle(created.id, actor) : created;
+  const requiresReview = !publish && editorialIssues(input, input.claims.map(c => ({
+    claim: c.claim, ...resolved[c.sourceIndex],
+  }))).length > 0;
+  return { article, warnings, sources: resolved, requiresReview };
 }
 
 /** Normal edits and approval edits must protect the same published images. */
@@ -409,6 +431,7 @@ async function saveEdit(
   markdown: string | undefined,
   changedBy: "human" | "agent",
   reason: string,
+  reviewed = false,
 ) {
   if (markdown !== undefined) {
     const html = await renderMarkdown(markdown);
@@ -422,7 +445,12 @@ async function saveEdit(
     }
     updates.bodyMd = markdown;
     updates.bodyHtml = html;
-    updates.version = article.version + 1;
+  }
+
+  const editsText = markdown !== undefined || updates.titleAr !== undefined || updates.excerptAr !== undefined;
+  if (editsText) updates.version = article.version + 1;
+  if (updates.status === "published" || (editsText && article.status === "published")) {
+    await assertPublishable({ ...article, ...updates }, reviewed);
   }
 
   // A concurrent editor might have added an image since the read. Save only
@@ -444,6 +472,54 @@ async function saveEdit(
   return updated;
 }
 
+// Keep replacement and version checking in one statement. A simultaneous
+// publish or stale editor must not detach evidence from a published story.
+async function replaceEvidence(
+  article: typeof articles.$inferSelect,
+  input: NonNullable<ArticlePatch["evidence"]>,
+  actor: AuditActor,
+) {
+  if (!["draft", "pending_review"].includes(article.status) || input.version !== article.version) {
+    throw new ContentError("راجع حالة المسودة ورقم نسختها قبل تعديل الإسناد.", 409);
+  }
+  if (input.claims.some(c => !input.sources[c.sourceIndex]?.excerpt?.trim())) {
+    throw new ContentError("أرفق مصدرًا ومقتطفًا صالحين لكل ادعاء.", 422);
+  }
+  if (new Set(input.sources.map(s => normalizeUrl(s.url))).size !== input.sources.length) {
+    throw new ContentError("أدرج كل رابط مرة واحدة واربط به الادعاءات المطابقة.", 422);
+  }
+  const resolved = await upsertSources(input.sources);
+  const links = input.claims.map(c => ({
+    source_id: resolved[c.sourceIndex].id, claim: c.claim, excerpt: resolved[c.sourceIndex].excerpt,
+  }));
+  const changed = db.$with("changed").as(db.update(articles)
+    .set({ updatedAt: new Date(), version: article.version + 1 })
+    .where(and(eq(articles.id, article.id), eq(articles.version, input.version), eq(articles.status, article.status)))
+    .returning());
+  const incoming = db.$with("incoming", {}).as(sql`
+    select distinct id as article_id, source_id, claim, excerpt from changed
+    cross join jsonb_to_recordset(${JSON.stringify(links)}::jsonb) as items(source_id uuid, claim text, excerpt text)
+  `);
+  const removed = db.$with("removed", {}).as(sql`
+    delete from ${articleSources} old using changed
+    where old.article_id = changed.id and not exists (
+      select 1 from incoming i where i.source_id = old.source_id and i.claim = old.claim
+    )
+  `);
+  const added = db.$with("added", {}).as(sql`
+    insert into ${articleSources} (article_id, source_id, claim, excerpt)
+    select article_id, source_id, claim, excerpt from incoming
+    on conflict (article_id, source_id, claim) do update set excerpt = excluded.excerpt
+  `);
+  const [updated] = await db.with(changed, incoming, removed, added).select().from(changed);
+  if (!updated) throw new ContentError("تغيّرت المسودة. أعد فتحها قبل الحفظ.", 409);
+  await recordAudit({
+    actor, action: "article.evidence", targetType: "article", targetId: article.id,
+    metadata: { version: updated.version, claims: links.length },
+  });
+  return updated;
+}
+
 /** Patch an existing article; body edits create a revision. */
 export async function updateArticle(
   id: string,
@@ -457,6 +533,13 @@ export async function updateArticle(
     .limit(1);
   if (!a) throw new ContentError("article not found", 404);
 
+  if (patch.evidence) {
+    if (Object.keys(patch).some(k => k !== "evidence" && k !== "reason")) {
+      throw new ContentError("أرسل الإسناد منفصلًا عن تعديلات النص.", 422);
+    }
+    return replaceEvidence(a, patch.evidence, actor);
+  }
+
   const updates: Partial<typeof articles.$inferInsert> = { updatedAt: new Date() };
   if (patch.titleAr !== undefined) updates.titleAr = patch.titleAr;
   if (patch.excerptAr !== undefined) updates.excerptAr = patch.excerptAr;
@@ -468,7 +551,7 @@ export async function updateArticle(
     updates.confidenceScore = patch.confidenceScore;
 
   const updated = await saveEdit(
-    a, updates, patch.bodyMd, actor === "human" ? "human" : "agent", patch.reason ?? "edit",
+    a, updates, patch.bodyMd, actor === "human" ? "human" : "agent", patch.reason ?? "edit", actor === "human",
   );
 
   if (updated.status === "published") revalidateArticle(updated.slug);
@@ -495,17 +578,19 @@ export async function publishArticle(idOrSlug: string, actor: AuditActor) {
   if (a.status === "published") return a;
   if (a.status === "archived") throw new ContentError("article is archived", 409);
 
+  await assertPublishable(a);
   await assertPublishCap();
   const [updated] = await db
     .update(articles)
     .set({
       status: "published",
       publishedAt: new Date(),
-      recheckAfter: recheckDate(a.type),
+      recheckAfter: a.recheckAfter && a.recheckAfter > new Date() ? a.recheckAfter : recheckDate(a.type),
       updatedAt: new Date(),
     })
-    .where(eq(articles.id, a.id))
+    .where(and(eq(articles.id, a.id), eq(articles.version, a.version), eq(articles.status, a.status)))
     .returning();
+  if (!updated) throw new ContentError("تغيّر المقال قبل النشر. أعد المراجعة.", 409);
 
   await recordAudit({
     actor,
@@ -627,6 +712,7 @@ export async function listArticles(opts: {
       titleAr: articles.titleAr,
       type: articles.type,
       status: articles.status,
+      version: articles.version,
       confidenceScore: articles.confidenceScore,
       publishedAt: articles.publishedAt,
       updatedAt: articles.updatedAt,
@@ -816,7 +902,10 @@ export const GUIDELINES = `# سياسة النشر — وكلاء
 - قبل الصياغة، ابحث عن تكرار محتمل: find_similar_articles (بحث متجهي) أو search_articles.
 - أنشئ المقال عبر POST /api/v1/articles بحالة pending_review أو draft.
 - استخدم POST /api/v1/articles/validate للتحقق قبل الإنشاء.
-- النشر: POST /api/v1/articles/{id}/publish أو أنشئ بحالة published.
+- يتطلب نشر خبر ربط كل ادعاء بمقتطف، ومصدرين مختلفين على الأقل وأرقامًا تطابق الأدلة.
+- اطلب اعتماد المحرّر للشروح والمراجعات وأخبار النطاق الواحد. لا يكفي اختلاف النطاقات لإثبات الاستقلال.
+- إذا كان requiresReview مفعّلًا، أصلح الإسناد أو اطلب الاعتماد. أرسل evidence منفصلًا مع version وsources وclaims لتصحيح مسودة.
+- للمواد المستوفية استخدم POST /api/v1/articles/{id}/publish أو أنشئ بحالة published.
 - حد النشر اليومي مفروض من الخادم على كل مسار نشر — بما فيه موافقة المحرر البشري؛ عند التجاوز يعيد 429.
 `;
 
@@ -854,6 +943,8 @@ export async function reviewArticle(
     articleId: string;
     action: "approve" | "reject";
     reason?: string;
+    sourcesIndependent?: boolean;
+    version?: number;
     edits?: { titleAr?: string; excerptAr?: string; bodyMd?: string };
   },
   actor: AuditActor,
@@ -865,13 +956,20 @@ export async function reviewArticle(
     .limit(1);
   if (!a) throw new ContentError("article not found", 404);
 
-  if (a.status !== "pending_review") throw new ContentError("article is no longer pending review", 409);
+  if (a.status !== "pending_review" && a.status !== "draft") throw new ContentError("article is no longer pending review", 409);
+
+  if (actor !== "human") throw new ContentError("الموافقة للمحرّر فقط.", 403);
+  if (input.version !== undefined && input.version !== a.version) {
+    throw new ContentError("تغيّرت النسخة المعروضة. أعد المراجعة.", 409);
+  }
 
   if (input.action === "reject") {
-    await db
+    const [rejected] = await db
       .update(articles)
       .set({ status: "archived", updatedAt: new Date() })
-      .where(eq(articles.id, a.id));
+      .where(and(eq(articles.id, a.id), eq(articles.status, a.status), eq(articles.version, a.version)))
+      .returning({ id: articles.id });
+    if (!rejected) throw new ContentError("تغيّر المقال. أعد المراجعة.", 409);
     await recordAudit({
       actor,
       action: "article.reject",
@@ -882,6 +980,10 @@ export async function reviewArticle(
     return { status: "archived" as const, slug: a.slug };
   }
 
+  if (a.type === "news" && !input.sourcesIndependent) {
+    throw new ContentError("أكّد استقلال المصدرين بعد فحصهما.", 422);
+  }
+
   // Human approval still publishes, so it is subject to the same cap as any
   // other write path — otherwise the queue becomes a cap bypass.
   await assertPublishCap();
@@ -889,13 +991,13 @@ export async function reviewArticle(
   const updates: Partial<typeof articles.$inferInsert> = {
     status: "published",
     publishedAt: new Date(),
-    recheckAfter: recheckDate(a.type),
+    recheckAfter: a.recheckAfter && a.recheckAfter > new Date() ? a.recheckAfter : recheckDate(a.type),
     updatedAt: new Date(),
   };
   if (input.edits?.titleAr) updates.titleAr = input.edits.titleAr;
   if (input.edits?.excerptAr !== undefined) updates.excerptAr = input.edits.excerptAr;
   const updated = await saveEdit(
-    a, updates, input.edits?.bodyMd, "human", input.reason ?? "edit on approval",
+    a, updates, input.edits?.bodyMd, "human", input.reason ?? "edit on approval", true,
   );
 
   await recordAudit({
@@ -903,7 +1005,7 @@ export async function reviewArticle(
     action: "article.approve",
     targetType: "article",
     targetId: a.id,
-    metadata: { reason: input.reason ?? null, edited: Boolean(input.edits?.bodyMd) },
+    metadata: { reason: input.reason ?? null, edited: Boolean(input.edits?.bodyMd), version: updated.version, sourcesIndependent: a.type === "news" && input.sourcesIndependent },
   });
   await afterPublish(updated.slug);
   return { status: "published" as const, slug: updated.slug };

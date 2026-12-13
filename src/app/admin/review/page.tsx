@@ -1,10 +1,12 @@
+import { pageNumber } from "@/lib/discovery";
+import { assessNews, loadEvidence } from "@/lib/editorial";
 import { cookies } from "next/headers";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { Container, Eyebrow } from "@/components/ui";
 import { ReviewActions } from "@/components/review-actions";
 import { db, articles } from "@/db";
-import { desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, lt, count } from "drizzle-orm";
 import { ADMIN_SESSION_COOKIE, isAdminKey } from "@/lib/auth";
 import { isoDate, typeLabel } from "@/lib/format";
 
@@ -19,13 +21,15 @@ const TABS = [
   { status: "draft", label: "مسودّات" },
   { status: "needs_recheck", label: "بحاجة تحديث" },
   { status: "published", label: "منشورة" },
+  { status: "overdue", label: "تأخرت المراجعة" },
+  { status: "unscheduled", label: "بلا موعد" },
   { status: "archived", label: "مرفوضة" },
 ] as const;
 
 export default async function AdminReviewPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string; error?: string }>;
+  searchParams: Promise<{ status?: string; error?: string; page?: string }>;
 }) {
   const jar = await cookies();
   // The admin key lives in an HttpOnly cookie set by /api/admin/session — it is
@@ -85,21 +89,28 @@ export default async function AdminReviewPage({
     );
   }
 
-  const { status } = await searchParams;
-  const active = TABS.some((t) => t.status === status)
-    ? (status as (typeof TABS)[number]["status"])
-    : "pending_review";
-
+  const params = await searchParams;
+  const active = TABS.find(t => t.status === params.status)?.status ?? "pending_review";
+  const due = active === "overdue";
+  const filter = due || active === "unscheduled"
+    ? and(eq(articles.status, "published"), due ? lt(articles.recheckAfter, new Date()) : isNull(articles.recheckAfter))
+    : eq(articles.status, active);
+  const pageSize = 12;
+  let page = 1;
+  let total = 0;
   let queue: (typeof articles.$inferSelect)[] = [];
+  let evidence: Awaited<ReturnType<typeof loadEvidence>> = [];
+  let unavailable = false;
   try {
-    queue = await db
-      .select()
-      .from(articles)
-      .where(eq(articles.status, active as never))
-      .orderBy(desc(articles.createdAt))
-      .limit(50);
+    const [size] = await db.select({ n: count() }).from(articles).where(filter);
+    total = size.n;
+    page = Math.min(pageNumber(params.page), Math.max(1, Math.ceil(total / pageSize)));
+    queue = await db.select().from(articles).where(filter)
+      .orderBy(due ? asc(articles.recheckAfter) : desc(articles.createdAt), desc(articles.id))
+      .limit(pageSize).offset((page - 1) * pageSize);
+    evidence = await loadEvidence(queue.map(a => a.id));
   } catch {
-    // DB unavailable
+    unavailable = true;
   }
 
   return (
@@ -111,7 +122,7 @@ export default async function AdminReviewPage({
             <h1 className="mt-2 text-2xl font-bold">
               قائمة المراجعة{" "}
               <span className="font-mono text-sm text-paper-dim" dir="ltr">
-                ({queue.length})
+                ({total})
               </span>
             </h1>
           </div>
@@ -142,13 +153,20 @@ export default async function AdminReviewPage({
           ))}
         </nav>
 
-        {queue.length === 0 ? (
+        {unavailable ? (
+          <p role="alert" className="text-warn">تعذّر تحميل بيانات المراجعة. أعد المحاولة قبل اتخاذ قرار.</p>
+        ) : queue.length === 0 ? (
           <p className="border border-dashed border-ink-line p-10 text-center text-paper-dim">
             لا مواد في هذا القسم.
           </p>
         ) : (
           <ul className="space-y-5">
-            {queue.map((a) => (
+            {queue.map((a) => {
+              const links = evidence.filter(link => link.articleId === a.id);
+              const issues = a.type === "news"
+                ? assessNews([a.titleAr, a.excerptAr, a.bodyMd].join("\n"), links).errors
+                : [];
+              return (
               <li
                 key={a.id}
                 className="border border-ink-line bg-ink-raise/40 p-6"
@@ -184,12 +202,40 @@ export default async function AdminReviewPage({
                   </pre>
                 </details>
 
-                {active === "pending_review" && (
-                  <ReviewActions articleId={a.id} />
+                {a.status === "published" && (
+                  <p className="mt-4 text-sm">موعد المراجعة {a.recheckAfter ? isoDate(a.recheckAfter) : "غير محدد"}</p>
+                )}
+                <details className="mt-4 text-sm">
+                  <summary className="cursor-pointer text-signal">الادعاءات ومقتطفات المصادر ({links.length})</summary>
+                  <ul className="divide-y divide-ink-line">
+                    {links.map(({ url, claim, excerpt }, i) => (
+                      <li className="py-4 wrap-anywhere" key={i}>
+                        <p className="font-semibold">{claim}</p>
+                        {/^https?:\/\//i.test(url) && (
+                          <a className="block text-signal underline" dir="ltr" href={url} target="_blank" rel="noopener noreferrer">{url}</a>
+                        )}
+                        <blockquote dir="auto" className="mt-2 whitespace-pre-wrap text-paper-dim">{excerpt || "لا يوجد مقتطف"}</blockquote>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+                {issues.length > 0 && (
+                  <ul className="mt-4 text-sm text-warn">{issues.map(issue => <li key={issue}>{issue}</li>)}</ul>
+                )}
+                {(active === "pending_review" || active === "draft") && (
+                  <ReviewActions articleId={a.id} version={a.version} news={a.type === "news"} blocked={issues.length > 0} />
                 )}
               </li>
-            ))}
+              );
+            })}
           </ul>
+        )}
+        {!unavailable && total > pageSize && (
+          <nav className="mt-6 flex gap-5 text-signal" aria-label="صفحات المراجعة">
+            {page > 1 && <Link href={`/admin/review?status=${active}&page=${page - 1}`}>السابق</Link>}
+            <span className="text-paper-dim">صفحة {page} من {Math.ceil(total / pageSize)}</span>
+            {page * pageSize < total && <Link href={`/admin/review?status=${active}&page=${page + 1}`}>التالي</Link>}
+          </nav>
         )}
       </Container>
     </main>

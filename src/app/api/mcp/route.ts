@@ -142,7 +142,7 @@ function registerTools(server: McpServer) {
     "create_article",
     {
       description:
-        "Create an article. status defaults to pending_review; 'published' enforces the daily cap.",
+        "Create an article. Use pending_review for explanations, reviews and news needing human verification.",
       inputSchema: articleInputSchema,
     },
     async (args) => {
@@ -151,10 +151,12 @@ function registerTools(server: McpServer) {
         return text({
           ok: true,
           warnings: r.warnings,
+          requiresReview: r.requiresReview,
           article: {
             id: r.article.id,
             slug: r.article.slug,
             status: r.article.status,
+            version: r.article.version,
             url: `/news/${r.article.slug}`,
           },
         });
@@ -167,7 +169,7 @@ function registerTools(server: McpServer) {
   server.registerTool(
     "update_article",
     {
-      description: "Patch an article by id; body edits create a revision.",
+      description: "Patch an article by id. Replace unpublished evidence separately with evidence: {version, sources, claims}.",
       inputSchema: mcpUpdateArticleSchema,
     },
     async ({ id, ...patch }) => {
@@ -183,7 +185,7 @@ function registerTools(server: McpServer) {
   server.registerTool(
     "publish_article",
     {
-      description: "Publish a draft by id or slug (subject to the daily cap).",
+      description: "Publish an eligible draft by id or slug. Explanations and reviews require editorial approval.",
       inputSchema: z.object({ idOrSlug: z.string().min(1) }),
     },
     async ({ idOrSlug }) => {

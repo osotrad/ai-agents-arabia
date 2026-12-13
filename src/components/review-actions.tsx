@@ -7,7 +7,10 @@ import { useState } from "react";
  * the HttpOnly admin session cookie the login form set, so the key is never
  * held in the page, in a query string, or in an outbound header.
  */
-export function ReviewActions({ articleId }: { articleId: string }) {
+export function ReviewActions({ articleId, version, news, blocked }: {
+  articleId: string; version: number; news: boolean; blocked: boolean;
+}) {
+  const [independent, setIndependent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -19,7 +22,7 @@ export function ReviewActions({ articleId }: { articleId: string }) {
         method: "POST",
         headers: { "content-type": "application/json" },
         credentials: "same-origin",
-        body: JSON.stringify({ articleId, action }),
+        body: JSON.stringify({ articleId, version, action, sourcesIndependent: independent }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         error?: string;
@@ -39,10 +42,16 @@ export function ReviewActions({ articleId }: { articleId: string }) {
 
   return (
     <div className="mt-5 pt-4 border-t border-ink-line">
+      {news && !blocked && (
+        <label className="mb-4 flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={independent} onChange={e => setIndependent(e.target.checked)} />
+          راجعت الأدلة وتحققت من استقلال مصدرين على الأقل.
+        </label>
+      )}
       <div className="flex flex-wrap gap-3">
         <button
           type="button"
-          disabled={busy}
+          disabled={busy || blocked || (news && !independent)}
           onClick={() => act("approve")}
           className="px-4 py-2 bg-signal text-ink text-sm font-semibold hover:opacity-90 disabled:opacity-50 transition-opacity"
         >
@@ -58,7 +67,7 @@ export function ReviewActions({ articleId }: { articleId: string }) {
         </button>
       </div>
       {error && (
-        <p className="mt-3 text-warn text-xs" dir="ltr">
+        <p className="mt-3 text-warn text-xs" dir="auto" role="alert">
           {error}
         </p>
       )}
