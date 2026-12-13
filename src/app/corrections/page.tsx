@@ -3,10 +3,9 @@ import { desc, eq } from "drizzle-orm";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Container, EmptyState, PageHeader } from "@/components/ui";
-import { formatDate, isoDate } from "@/lib/format";
+import { isoDate } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
-export const revalidate = 3600;
 
 export const metadata: Metadata = {
   title: "سياسة التصحيحات",
@@ -59,7 +58,8 @@ export default async function CorrectionsPage() {
         title: articles.titleAr,
       })
       .from(corrections)
-      .leftJoin(articles, eq(corrections.articleId, articles.id))
+      .innerJoin(articles, eq(corrections.articleId, articles.id))
+      .where(eq(articles.status, "published"))
       .orderBy(desc(corrections.createdAt))
       .limit(50);
   } catch {
@@ -69,10 +69,13 @@ export default async function CorrectionsPage() {
   return (
     <main>
       <PageHeader
-        eyebrow="corrections"
         title="سياسة التصحيحات"
-        lede="الشفافية جزء من هوية هذا الموقع. هذا ما يحدث بالضبط عندما يخطئ:"
-      />
+        lede="نصحّح الخطأ في موضعه ونوثّق ما تغيّر في السجل أدناه."
+      >
+        <Link className="mt-4 inline-block text-signal hover:underline" href="/contact?kind=correction">
+          أبلغ عن خطأ ←
+        </Link>
+      </PageHeader>
 
       <Container width="narrow" className="pb-16">
         <ol className="space-y-6 border-b border-ink-line pb-10">
@@ -100,7 +103,7 @@ export default async function CorrectionsPage() {
           {list.length === 0 ? (
             <EmptyState
               title="لا تصحيحات مسجّلة"
-              body="هذا سجلّ فارغ — أي ما فيه يعني أن المادة المنشورة سليمة حتى الآن."
+              body="ستظهر هنا التصحيحات الموثّقة عند نشرها."
               href="/standards"
               linkLabel="معايير النشر"
             />
@@ -131,9 +134,6 @@ export default async function CorrectionsPage() {
                       {c.note}
                     </p>
                   )}
-                  <p className="mt-2 font-mono text-[11px] text-paper-dim/70" dir="ltr">
-                    logged {formatDate(c.createdAt)}
-                  </p>
                 </li>
               ))}
             </ul>

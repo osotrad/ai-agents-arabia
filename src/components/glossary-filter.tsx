@@ -24,7 +24,7 @@ export function GlossaryFilter({ terms }: { terms: GlossaryEntry[] }) {
       (t) =>
         t.termAr.includes(needle) ||
         t.termEn.toLowerCase().includes(needle) ||
-        t.definitionAr.includes(needle),
+        t.definitionAr.toLowerCase().includes(needle),
     );
   }, [q, terms]);
 
@@ -43,7 +43,7 @@ export function GlossaryFilter({ terms }: { terms: GlossaryEntry[] }) {
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-4 pb-6">
-        <div className="flex-1 min-w-56 max-w-md">
+        <div className="w-full sm:flex-1 sm:max-w-md">
           <label htmlFor="term-filter" className="sr-only">
             ابحث في المعجم
           </label>
@@ -56,8 +56,8 @@ export function GlossaryFilter({ terms }: { terms: GlossaryEntry[] }) {
             className="w-full border border-ink-line bg-ink-raise px-4 py-2.5 text-sm placeholder:text-paper-dim focus:border-signal focus:outline-none transition-colors"
           />
         </div>
-        <p className="font-mono text-xs text-paper-dim" dir="ltr">
-          {filtered.length} / {terms.length} terms
+        <p className="text-sm text-paper-dim" aria-live="polite">
+          النتائج {filtered.length} من {terms.length}
         </p>
       </div>
 
@@ -66,10 +66,10 @@ export function GlossaryFilter({ terms }: { terms: GlossaryEntry[] }) {
           لا يوجد مصطلح يطابق بحثك.
         </p>
       ) : (
-        <div className="space-y-10">
+        <div className="space-y-6">
           {groups.map(([letter, items]) => (
             <section key={letter}>
-              <div className="flex items-center gap-3 mb-4">
+              <div className="flex items-center gap-3 mb-2">
                 <span
                   className="font-display text-2xl font-bold text-signal"
                   aria-hidden="true"
@@ -81,10 +81,10 @@ export function GlossaryFilter({ terms }: { terms: GlossaryEntry[] }) {
                   {items.length}
                 </span>
               </div>
-              <dl className="grid gap-px bg-ink-line border border-ink-line md:grid-cols-2">
+              <dl className="grid gap-3 md:grid-cols-2">
                 {items.map((t) => (
-                  <div key={t.slug} className="bg-ink p-5">
-                    <dt className="flex items-baseline justify-between gap-3">
+                  <div key={t.slug} className="border border-ink-line p-4 last:odd:col-span-full">
+                    <dt className="flex flex-wrap items-baseline justify-between gap-x-3">
                       <Link
                         href={`/glossary/${t.slug}`}
                         className="font-bold hover:text-signal transition-colors"
@@ -92,7 +92,7 @@ export function GlossaryFilter({ terms }: { terms: GlossaryEntry[] }) {
                         {t.termAr}
                       </Link>
                       <span
-                        className="font-mono text-[11px] text-paper-dim truncate"
+                        className="font-mono text-xs text-paper-dim"
                         dir="ltr"
                       >
                         {t.termEn}

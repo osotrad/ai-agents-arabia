@@ -1,14 +1,21 @@
-import { db, articles } from "@/db";
+import { canonicalUrl } from "@/lib/env";
+import { db, articles, publicArticlePath } from "@/db";
 import { desc, eq } from "drizzle-orm";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const base = process.env.SITE_URL ?? "http://localhost:3000";
+  const base = escapeXml(canonicalUrl());
   let items = "";
   try {
     const arts = await db
-      .select()
+      .select({
+        titleAr: articles.titleAr,
+        excerptAr: articles.excerptAr,
+        path: publicArticlePath,
+        publishedAt: articles.publishedAt,
+        createdAt: articles.createdAt,
+      })
       .from(articles)
       .where(eq(articles.status, "published"))
       .orderBy(desc(articles.publishedAt))
@@ -18,11 +25,10 @@ export async function GET() {
         (a) => `
     <item>
       <title>${escapeXml(a.titleAr)}</title>
-      <link>${base}/news/${a.slug}</link>
-      <guid isPermaLink="true">${base}/news/${a.slug}</guid>
+      <link>${base}${escapeXml(a.path)}</link>
+      <guid isPermaLink="true">${base}${escapeXml(a.path)}</guid>
       ${a.excerptAr ? `<description>${escapeXml(a.excerptAr)}</description>` : ""}
       <pubDate>${(a.publishedAt ?? a.createdAt).toUTCString()}</pubDate>
-      <language>ar</language>
     </item>`,
       )
       .join("");

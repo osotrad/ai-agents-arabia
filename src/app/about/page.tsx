@@ -27,7 +27,6 @@ export default function AboutPage() {
   return (
     <main>
       <PageHeader
-        eyebrow="about"
         title="عن الموقع"
         lede="منصة عربية متخصصة في وكلاء الذكاء الاصطناعي. نحاول أن تكون مفيدة للقارئ العربي تحديدًا: ما الذي تغيّر، ولماذا يهمّه، وأين يجد الدليل."
       />
@@ -67,7 +66,7 @@ export default function AboutPage() {
             rel="noopener noreferrer"
             dir="ltr"
           >
-            github.com/osotrad/ai-agents-arabia/issues ↗
+            GitHub Issues
           </a>
         </section>
       </Container>

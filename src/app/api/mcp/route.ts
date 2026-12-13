@@ -23,6 +23,7 @@ import {
 } from "@/lib/content";
 import {
   articleInputSchema,
+  listArticlesSchema,
   articlePatchSchema,
   articleTypeSchema,
   correctionInputSchema,
@@ -35,15 +36,8 @@ export const dynamic = "force-dynamic";
 
 // The MCP tools reuse the exact schemas the REST API validates with, so the two
 // interfaces can never drift apart again.
-const mcpUpdateArticleSchema = articlePatchSchema.extend({
-  id: z.string().min(1, "article id is required"),
-});
-const listArticlesSchema = z.object({
-  status: z
-    .enum(["draft", "pending_review", "published", "needs_recheck", "archived"])
-    .optional(),
-  type: articleTypeSchema.optional(),
-  limit: z.number().int().min(1).max(100).optional(),
+const mcpUpdateArticleSchema = articlePatchSchema.safeExtend({
+  id: z.string().uuid(),
 });
 const similarSchema = z.object({
   embedding: embeddingSchema,

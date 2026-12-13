@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { caller, errorResponse, json, readBody, unauthorized } from "@/lib/api";
 import { updateArticle } from "@/lib/content";
 import { articlePatchSchema } from "@/lib/schemas";
@@ -11,6 +12,7 @@ export async function PATCH(req: Request, { params }: Params) {
   const actor = caller(req);
   if (!actor) return unauthorized();
   const { id } = await params;
+  if (!z.uuid().safeParse(id).success) return json({ error: "invalid article id" }, 400);
   const body = await readBody(req, articlePatchSchema);
   if (!body.ok) return body.response;
   try {

@@ -83,9 +83,10 @@ export function validateArticleInput(input: ArticleInput): {
   const errors: string[] = [];
   const warnings: string[] = [];
 
-  if (input.type === "news" && input.sources.length < MIN_SOURCES_NEWS) {
+  const distinctSources = new Set(input.sources.map((s) => normalizeUrl(s.url)));
+  if (input.type === "news" && distinctSources.size < MIN_SOURCES_NEWS) {
     errors.push(
-      `type "news" requires at least ${MIN_SOURCES_NEWS} sources (got ${input.sources.length})`,
+      `type "news" requires at least ${MIN_SOURCES_NEWS} sources with distinct URLs (got ${distinctSources.size})`,
     );
   }
   if (input.claims.length > 0 && input.sources.length === 0) {
@@ -293,8 +294,8 @@ async function upsertSources(
       .onConflictDoUpdate({
         target: sources.url,
         set: {
-          title: s.title ?? null,
-          rawExcerpt: s.excerpt ?? null,
+          title: s.title,
+          rawExcerpt: s.excerpt,
           fetchedAt: new Date(),
         },
       })
@@ -333,11 +334,11 @@ export async function createArticle(input: ArticleInput, actor: AuditActor) {
     throw new ContentError("validation failed", 422, { errors, warnings });
   }
 
+  const publish = input.status === "published";
+  if (publish) await assertPublishCap();
   const resolved = await upsertSources(input.sources);
   const slug = await ensureUniqueSlug(input.slug ?? input.titleAr);
   const bodyHtml = await renderMarkdown(input.bodyMd);
-  const publish = input.status === "published";
-  if (publish) await assertPublishCap();
 
   const [article] = await db
     .insert(articles)
@@ -418,6 +419,8 @@ export async function updateArticle(
   if (patch.excerptAr !== undefined) updates.excerptAr = patch.excerptAr;
   if (patch.imageUrl !== undefined) updates.imageUrl = patch.imageUrl;
   if (patch.imageAlt !== undefined) updates.imageAlt = patch.imageAlt;
+  if (patch.topic !== undefined) updates.topic = patch.topic;
+  if (patch.topicOrder !== undefined) updates.topicOrder = patch.topicOrder;
   if (patch.confidenceScore !== undefined)
     updates.confidenceScore = patch.confidenceScore;
 
@@ -427,8 +430,8 @@ export async function updateArticle(
     updates.version = a.version + 1;
     await db.insert(revisions).values({
       articleId: a.id,
-      version: a.version + 1,
-      bodyMd: patch.bodyMd,
+      version: a.version,
+      bodyMd: a.bodyMd,
       changedBy: actor === "human" ? "human" : "agent",
       reason: patch.reason ?? "edit",
     });
@@ -462,6 +465,7 @@ export async function publishArticle(idOrSlug: string, actor: AuditActor) {
     .limit(1);
   if (!a) throw new ContentError("article not found", 404);
   if (a.status === "published") return a;
+  if (a.status === "archived") throw new ContentError("article is archived", 409);
 
   await assertPublishCap();
   const [updated] = await db
@@ -522,6 +526,7 @@ export async function upsertGlossary(input: GlossaryInput, actor: AuditActor) {
         termAr: input.termAr,
         termEn: input.termEn,
         definitionAr: input.definitionAr,
+        ...(sourceId ? { sourceId } : {}),
         ...(input.embedding ? { embedding: input.embedding } : {}),
         published: true,
       },
@@ -554,6 +559,8 @@ export async function submitCorrection(
     )
     .limit(1);
   if (!a) throw new ContentError("article not found", 404);
+
+  if (a.status !== "published") throw new ContentError("article is not published", 409);
 
   const [row] = await db
     .insert(corrections)
@@ -695,20 +702,12 @@ export async function searchArticles(opts: {
 
 /** Bootstrap payload the agent fetches before each run. */
 export async function getSiteContext() {
-  const counts = {
-    published: await scalarCount(
-      sql`SELECT count(*)::int AS n FROM articles WHERE status='published'`,
-    ),
-    pendingReview: await scalarCount(
-      sql`SELECT count(*)::int AS n FROM articles WHERE status='pending_review'`,
-    ),
-    needsRecheck: await scalarCount(
-      sql`SELECT count(*)::int AS n FROM articles WHERE status='needs_recheck'`,
-    ),
-    publishedLast24h: await scalarCount(
-      sql`SELECT count(*)::int AS n FROM articles WHERE status='published' AND published_at > now() - interval '24 hours'`,
-    ),
-  };
+  const [counts] = await db.select({
+    published: sql<number>`count(*) filter (where status = 'published')::int`,
+    pendingReview: sql<number>`count(*) filter (where status = 'pending_review')::int`,
+    needsRecheck: sql<number>`count(*) filter (where status = 'needs_recheck')::int`,
+    publishedLast24h: sql<number>`count(*) filter (where status = 'published' and published_at > now() - interval '24 hours')::int`,
+  }).from(articles);
 
   const recentTitles = await db
     .select({
@@ -740,6 +739,7 @@ const REQUIRED_TABLES = [
   "glossary_terms",
   "corrections",
   "audit_log",
+  "contact_requests",
 ] as const;
 
 /**
@@ -863,6 +863,8 @@ export async function reviewArticle(
     .limit(1);
   if (!a) throw new ContentError("article not found", 404);
 
+  if (a.status !== "pending_review") throw new ContentError("article is no longer pending review", 409);
+
   if (input.action === "reject") {
     await db
       .update(articles)
@@ -896,8 +898,8 @@ export async function reviewArticle(
     updates.version = a.version + 1;
     await db.insert(revisions).values({
       articleId: a.id,
-      version: a.version + 1,
-      bodyMd: input.edits.bodyMd,
+      version: a.version,
+      bodyMd: a.bodyMd,
       changedBy: "human",
       reason: input.reason ?? "edit on approval",
     });

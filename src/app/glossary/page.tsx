@@ -8,7 +8,6 @@ import {
 } from "@/components/glossary-filter";
 
 export const dynamic = "force-dynamic";
-export const revalidate = 3600;
 
 export const metadata: Metadata = {
   title: "المصطلحات",
@@ -37,7 +36,7 @@ export default async function GlossaryPage() {
   return (
     <main>
       <PageHeader
-        eyebrow="glossary"
+        width="wide"
         title="المعجم"
         lede="مصطلحات وكلاء الذكاء الاصطناعي بتعريف عربي موجز ومقابل إنجليزي، مرتّبة أبجديًا وقابلة للبحث بالعربية والإنجليزية."
       />

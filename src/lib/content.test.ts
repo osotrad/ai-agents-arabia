@@ -46,3 +46,16 @@ describe("validateArticleInput", () => {
     expect(warnings.some((w) => w.includes("42"))).toBe(true);
   });
 });
+
+describe("news source identity", () => {
+  it("does not count fragments or tracking links as separate sources", () => {
+    const { errors } = validateArticleInput({
+      ...base,
+      sources: [
+        { url: "https://example.org/report#section" },
+        { url: "https://example.org/report?utm_source=feed" },
+      ],
+    });
+    expect(errors).toHaveLength(1);
+  });
+});

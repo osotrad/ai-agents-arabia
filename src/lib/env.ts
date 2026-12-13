@@ -128,7 +128,7 @@ export function siteUrl(): string {
 
 /** Canonical origin for metadata. Falls back to SITE_URL when unset. */
 export function canonicalUrl(): string {
-  return env().CANONICAL_URL ?? env().SITE_URL;
+  return (env().CANONICAL_URL ?? env().SITE_URL).replace(/\/+$/, "");
 }
 
 /**
@@ -173,8 +173,4 @@ export function storagePublicBase(): string | undefined {
 
 export function maxImageBytes(): number {
   return env().MAX_IMAGE_BYTES;
-}
-
-export function isProduction(): boolean {
-  return env().NODE_ENV === "production";
 }

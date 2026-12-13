@@ -297,7 +297,7 @@ three. Two notes:
 
 ### Errors
 
-- `type: "news"` with fewer than 2 sources
+- `type: "news"` with fewer than 2 distinct source URLs
 - claims supplied with no sources attached
 - a `claim.sourceIndex` beyond the end of `sources`
 

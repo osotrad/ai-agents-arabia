@@ -130,6 +130,7 @@ export const articles = pgTable(
   },
   (t) => [
     uniqueIndex("articles_slug_uidx").on(t.slug),
+    index("articles_topic_idx").on(t.topic),
     index("articles_status_published_idx").on(t.status, t.publishedAt),
   ],
 );

@@ -12,7 +12,6 @@ import {
 import { ARTICLE_TYPES, TYPE_LABELS_PLURAL } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
-export const revalidate = 300;
 
 type SP = { type?: string };
 
@@ -68,7 +67,6 @@ export default async function NewsPage({
         excerptAr: articles.excerptAr,
         type: articles.type,
         publishedAt: articles.publishedAt,
-        confidenceScore: articles.confidenceScore,
         imageUrl: articles.imageUrl,
         imageAlt: articles.imageAlt,
       })
@@ -91,9 +89,9 @@ export default async function NewsPage({
   return (
     <main>
       <PageHeader
-        eyebrow="news"
+        width="wide"
         title="الأخبار"
-        lede="كل مادة منشورة عن وكلاء الذكاء الاصطناعي، الأحدث أولًا. كل خبر مبنيّ على مصدرَين مستقلَّين على الأقل، ومصادره مذكورة داخل المقال."
+        lede="أخبار وشروح ومراجعات عن وكلاء الذكاء الاصطناعي، من الأحدث إلى الأقدم."
       />
 
       {/* Type filter — plain links, so it works without JavaScript. */}
@@ -101,7 +99,7 @@ export default async function NewsPage({
         <Container className="py-3 flex flex-wrap items-center gap-2">
           <Link
             href="/news"
-            className={`px-3 py-1.5 font-mono text-xs border transition-colors ${
+            className={`px-2 py-2 text-sm border transition-colors ${
               !active
                 ? "border-signal text-signal"
                 : "border-ink-line text-paper-dim hover:text-paper"
@@ -113,7 +111,7 @@ export default async function NewsPage({
             <Link
               key={t}
               href={`/news?type=${t}`}
-              className={`px-3 py-1.5 font-mono text-xs border transition-colors ${
+              className={`px-2 py-2 text-sm border transition-colors ${
                 active === t
                   ? "border-signal text-signal"
                   : "border-ink-line text-paper-dim hover:text-paper"
@@ -122,13 +120,13 @@ export default async function NewsPage({
               {TYPE_LABELS_PLURAL[t]}
             </Link>
           ))}
-          <span className="ms-auto font-mono text-xs text-paper-dim" dir="ltr">
-            {list.length} items
+          <span className="hidden sm:block ms-auto text-sm text-paper-dim">
+            عدد المواد المعروضة {list.length}
           </span>
         </Container>
       </div>
 
-      <Container className="py-12">
+      <Container className="py-4">
         {list.length === 0 ? (
           <EmptyState
             title="قسم فارغ حاليًا"
@@ -152,9 +150,9 @@ export default async function NewsPage({
             </Link>
           </span>
           <span>
-            أو ابحث في النص{" "}
+            أو ابحث في العناوين والمقتطفات عبر{" "}
             <Link href="/search" className="text-signal hover:underline">
-              البحث الكامل
+              صفحة البحث
             </Link>
           </span>
         </div>

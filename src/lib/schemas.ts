@@ -93,7 +93,7 @@ export const articlePatchSchema = z
     ...articleImageSchema,
   })
   .refine(
-    (v) => Object.keys(v).some((k) => k !== "reason"),
+    (v) => Object.keys(v).some((k) => k !== "reason" && k !== "id"),
     "at least one field to update is required",
   );
 
@@ -136,4 +136,12 @@ export const reviewActionSchema = z.object({
       bodyMd: z.string().min(80).max(60_000).optional(),
     })
     .optional(),
+});
+
+export const listArticlesSchema = z.object({
+  status: z
+    .enum(["draft", "pending_review", "published", "needs_recheck", "archived"])
+    .optional(),
+  type: articleTypeSchema.optional(),
+  limit: z.number().int().min(1).max(100).optional(),
 });

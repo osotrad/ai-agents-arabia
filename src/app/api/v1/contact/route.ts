@@ -127,11 +127,7 @@ export async function POST(req: Request) {
 
 /** 303 so the browser follows up with GET and a refresh cannot repost. */
 function redirect(to: string) {
-  return NextResponse.redirect(new URL(to, req_origin()), 303);
-}
-
-function req_origin(): string {
-  return process.env.SITE_URL ?? "http://localhost:3000";
+  return new NextResponse(null, { status: 303, headers: { Location: to } });
 }
 
 /** GET /api/v1/contact — admin-only listing of received leads. */

@@ -49,7 +49,3 @@ const BY_SLUG = new Map(SERIES.map((s) => [s.slug, s]));
 export function seriesFor(slug: string): Series | undefined {
   return BY_SLUG.get(slug);
 }
-
-export function isSeries(slug: string): boolean {
-  return BY_SLUG.has(slug);
-}

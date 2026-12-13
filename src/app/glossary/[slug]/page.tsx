@@ -1,3 +1,4 @@
+import { cache } from "react";
 import {
   db,
   glossaryTerms,
@@ -15,11 +16,10 @@ import { formatDate, isoDate } from "@/lib/format";
 import { canonicalUrl, siteName } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
-export const revalidate = 3600;
 
 type Params = { params: Promise<{ slug: string }> };
 
-async function getTerm(slug: string) {
+const getTerm = cache(async (slug: string) => {
   try {
     const [term] = await db
       .select()
@@ -30,14 +30,14 @@ async function getTerm(slug: string) {
   } catch {
     return null;
   }
-}
+});
 
 /**
  * Optional long-form guide for a term: a published article of type
  * "glossary" that shares the term's slug. Terms without one render exactly
  * as before (definition box only).
  */
-async function getGuide(slug: string) {
+const getGuide = cache(async (slug: string) => {
   try {
     const [a] = await db
       .select()
@@ -54,7 +54,7 @@ async function getGuide(slug: string) {
   } catch {
     return null;
   }
-}
+});
 
 async function getGuideSources(articleId: string) {
   try {
@@ -116,7 +116,7 @@ async function getAllPublished() {
       .from(glossaryTerms)
       .where(eq(glossaryTerms.published, true))
       .orderBy(asc(glossaryTerms.termAr))
-      .limit(60);
+      .limit(13);
   } catch {
     return [];
   }
@@ -181,7 +181,7 @@ export default async function GlossaryTermPage({ params }: Params) {
 
   const origin = canonicalUrl().replace(/\/+$/, "");
   const termUrl = `${origin}/glossary/${term.slug}`;
-  const domains = [...new Set(guideSources.map((s) => s.domain))];
+  const sourceCount = new Set(guideSources.map((s) => s.url)).size;
 
   const definedTerm = {
     "@type": "DefinedTerm",
@@ -233,14 +233,9 @@ export default async function GlossaryTermPage({ params }: Params) {
           <Link href="/glossary" className="hover:text-signal transition-colors">
             المعجم
           </Link>
-          <span className="mx-2">/</span>
-          <span dir="ltr">{term.slug}</span>
         </nav>
 
         <article>
-          <p className="font-mono text-xs text-signal" dir="ltr">
-            {"// glossary term"}
-          </p>
           <h1 className="mt-3 text-3xl sm:text-4xl font-bold leading-tight">
             {guide ? guide.titleAr : term.termAr}
           </h1>
@@ -260,16 +255,13 @@ export default async function GlossaryTermPage({ params }: Params) {
           <MetaRow
             className="mt-6"
             items={[
-              <span key="slug" dir="ltr">
-                slug: {term.slug}
-              </span>,
               ...(guide
                 ? [
                     <span key="pub">
                       نُشر {formatDate(guide.publishedAt)}
                     </span>,
                     <span key="src-count">
-                      {domains.length} {domains.length === 1 ? "مصدر" : "مصادر"}
+                      عدد المصادر {sourceCount}
                     </span>,
                   ]
                 : []),
@@ -283,7 +275,7 @@ export default async function GlossaryTermPage({ params }: Params) {
                       className="text-signal hover:underline"
                       dir="ltr"
                     >
-                      source: {source.domain} ↗
+                      {source.domain}
                     </a>,
                   ]
                 : []),
@@ -300,7 +292,7 @@ export default async function GlossaryTermPage({ params }: Params) {
                     alt={guide.imageAlt ?? guide.titleAr}
                     loading="eager"
                     decoding="async"
-                    className="w-full aspect-[16/9] max-h-80 object-cover border border-ink-line bg-ink-raise"
+                    className="w-full h-auto object-contain border border-ink-line bg-ink-raise"
                   />
                 </figure>
               )}
@@ -351,7 +343,7 @@ export default async function GlossaryTermPage({ params }: Params) {
                             rel="noopener noreferrer"
                             className="text-signal hover:underline font-medium break-words"
                           >
-                            {s.title ?? s.domain} ↗
+                            {s.title ?? s.domain}
                           </a>
                           <p
                             className="font-mono text-[11px] text-paper-dim mt-0.5"
@@ -370,12 +362,12 @@ export default async function GlossaryTermPage({ params }: Params) {
               )}
 
               <footer className="mt-12 pt-8 border-t border-ink-line flex flex-wrap items-center justify-between gap-4">
-                <p className="font-mono text-[11px] text-paper-dim" dir="ltr">
-                  {`// version ${guide.version} · updated ${isoDate(guide.updatedAt)}`}
+                <p className="text-xs text-paper-dim">
+                  الإصدار {guide.version} · آخر تحديث {formatDate(guide.updatedAt)}
                 </p>
                 <div className="flex gap-4 text-xs">
                   <Link
-                    href="/corrections"
+                    href={`/contact?kind=correction&from=${guide.slug}`}
                     className="text-paper-dim hover:text-signal transition-colors"
                   >
                     أبلغ عن خطأ
@@ -421,7 +413,7 @@ export default async function GlossaryTermPage({ params }: Params) {
 
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}
       />
     </main>
   );
