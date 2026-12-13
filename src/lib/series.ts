@@ -26,20 +26,24 @@ export interface Series {
    * tagged article is not a reading path, so the index stays silent on it.
    */
   minArticles: number;
+  /** Compact copy for the learning paths on the home page. */
+  home: { title: string; summary: string; icon: string };
 }
 
 export const SERIES: Series[] = [
-  {
-    slug: "langchain",
-    title: "لانغ تشين ولانغ غراف",
-    lede: "من السؤال الأول — ما هو الوكيل؟ — إلى وكيل حقيقي تحفظ حالته، وتطلب موافقة بشرية قبل أي إجراء حسّاس. كل مقال يبني على سابقه ويخبرك بماذا ستبني بعده.",
-    minArticles: 2,
-  },
   {
     slug: "n8n",
     title: "n8n — أتمتة سير العمل",
     lede: "من السؤال الأول — ما هو n8n ولماذا يختلف عن كتابة الكود؟ — إلى أتمتة تعمل في الإنتاج، بسرعات متدرّجة لا تفترض خبرة برمجية.",
     minArticles: 2,
+    home: { title: "أتمتة المهام بلا برمجة", summary: "من أول خطوة إلى التشغيل", icon: "n8n" },
+  },
+  {
+    slug: "langchain",
+    title: "لانغ تشين ولانغ غراف",
+    lede: "من السؤال الأول — ما هو الوكيل؟ — إلى وكيل حقيقي تحفظ حالته، وتطلب موافقة بشرية قبل أي إجراء حسّاس. كل مقال يبني على سابقه ويخبرك بماذا ستبني بعده.",
+    minArticles: 2,
+    home: { title: "بناء وكيل مع LangChain", summary: "من ربط النموذج إلى الذاكرة", icon: "</>" },
   },
 ];
 
