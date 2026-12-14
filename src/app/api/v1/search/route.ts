@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * GET /api/v1/search?q=openai&type=news&limit=20
- * Keyword search over published titles and excerpts.
+ * Keyword search over published titles, excerpts and article bodies.
  */
 export async function GET(req: Request) {
   if (!caller(req)) return unauthorized();

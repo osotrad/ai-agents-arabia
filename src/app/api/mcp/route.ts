@@ -215,7 +215,7 @@ function registerTools(server: McpServer) {
     "search_articles",
     {
       description:
-        "Keyword search over published titles and excerpts. Use before drafting to avoid duplicates.",
+        "Keyword search over published titles, excerpts and article bodies. Use before drafting to avoid duplicates.",
       inputSchema: searchSchema,
     },
     async (args) => {

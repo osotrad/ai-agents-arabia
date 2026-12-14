@@ -1,5 +1,4 @@
-import { db, articles, publicArticlePath } from "@/db";
-import { desc, sql } from "drizzle-orm";
+import { archiveCounts, archiveType, searchPublished } from "@/lib/discovery";
 import type { Metadata } from "next";
 import Link from "next/link";
 import {
@@ -14,7 +13,7 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "البحث",
-  description: "ابحث في عناوين المواد المنشورة ومقتطفاتها.",
+  description: "ابحث في العناوين والمقتطفات ونصوص المواد المنشورة.",
   robots: { index: false, follow: true },
 };
 
@@ -25,44 +24,15 @@ export default async function SearchPage({
 }) {
   const { q, type } = await searchParams;
   const query = ((Array.isArray(q) ? q[0] : q) ?? "").trim();
-  const active = ARTICLE_TYPES.includes(type as never) ? type : undefined;
-
-  let results: {
-    id: string;
-    path: string;
-    titleAr: string;
-    excerptAr: string | null;
-    imageUrl: string | null;
-  }[] = [];
-  if (query) {
-    try {
-      const pattern = `%${query.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-      results = await db
-        .select({
-          id: articles.id,
-          path: publicArticlePath,
-          titleAr: articles.titleAr,
-          excerptAr: articles.excerptAr,
-          imageUrl: articles.imageUrl,
-        })
-        .from(articles)
-        .where(
-          sql`status = 'published'
-              AND (title_ar ILIKE ${pattern} OR excerpt_ar ILIKE ${pattern})
-              ${active ? sql`AND type = ${active}::article_type` : sql``}`,
-        )
-        .orderBy(desc(articles.publishedAt))
-        .limit(40);
-    } catch {
-      // DB not configured yet — show the empty form
-    }
-  }
+  const active = archiveType(type);
+  const counts = !query ? await archiveCounts().catch(() => null) : null;
+  const results = await searchPublished({ q: query, type: active, limit: 40 }).catch(() => null);
 
   return (
     <main>
       <PageHeader
         title="البحث في الموقع"
-        lede="ابحث في عناوين المواد المنشورة ومقتطفاتها."
+        lede="ابحث في العناوين والمقتطفات ونصوص المواد المنشورة."
       />
 
       <Container width="narrow" className="pb-16">
@@ -97,7 +67,7 @@ export default async function SearchPage({
           <div className="mt-10">
             <p className="font-mono text-xs text-signal mb-4">اقتراحات</p>
             <div className="flex flex-wrap gap-2">
-              {ARTICLE_TYPES.map((t) => (
+              {ARTICLE_TYPES.filter(t => counts?.has(t)).map((t) => (
                 <Link
                   key={t}
                   href={`/news?type=${t}`}
@@ -108,6 +78,8 @@ export default async function SearchPage({
               ))}
             </div>
           </div>
+        ) : !results ? (
+          <p role="alert" className="mt-8 text-warn">تعذّر تحميل نتائج البحث. حاول مرة أخرى بعد قليل.</p>
         ) : results.length === 0 ? (
           <div className="mt-10">
             <EmptyState
@@ -120,7 +92,7 @@ export default async function SearchPage({
         ) : (
           <div className="mt-10">
             <p className="text-sm text-paper-dim mb-4">
-              نتائج البحث عن «<bdi>{query}</bdi>» ({results.length})
+              نتائج البحث عن «<bdi>{query}</bdi>» ({results.length === 40 ? "أول 40 نتيجة" : results.length})
             </p>
             <ul className="divide-y divide-ink-line border-y border-ink-line">
               {results.map((r) => (
