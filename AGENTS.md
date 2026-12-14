@@ -23,13 +23,23 @@ Prefer MCP tools if your host supports MCP; otherwise use REST with `curl`/fetch
    bytes → returns a `url` to pass as `imageUrl`. Skip if you have no image.
 5. `POST /api/v1/articles/validate` (or `validate_article`) — dry run.
 6. `POST /api/v1/articles` (or `create_article`) — create the article.
-7. Publish: `POST /api/v1/articles/{id}/publish` (or `publish_article`).
+7. If `requiresReview` is true, stop and resolve the warnings or await review. Otherwise publish via `POST /api/v1/articles/{id}/publish` (or `publish_article`).
 
 ## 3. Hard rules
 
 - News requires **≥2 sources**; every claim maps to a source via `sourceIndex`.
 - Every number/date/product name must appear **verbatim** in a provided source
-  excerpt. Warnings are returned but do not block — treat them as red flags.
+  excerpt. Publishing news checks linked URLs, non-empty claims and excerpts,
+  and figures in the headline, summary, body and individual claims. A numeric
+  match cannot check names, meaning, attribution or independence.
+- Use `pending_review` for explainers, reviews and news with a single host.
+  Only a human reviewer can approve them. The reviewer must explicitly confirm
+  source independence for news. Never retry a rejected publish as another type.
+- A `draft` can be incomplete. To repair a draft or queued article, send a
+  separate PATCH with `{"evidence":{"version":1,"sources":[…],"claims":[…]}}`.
+  Use the returned article version and supply the entire replacement set.
+  Reload on 409. Use one entry per URL. Changes to published text are checked
+  again. Published evidence cannot be replaced via this operation.
 - Write original Arabic analysis; do **not** translate literally.
 - `slug` is short English, lowercase-with-hyphens.
 - The server enforces a **daily publish cap** (`DAILY_PUBLISH_CAP`, default 5)
@@ -75,9 +85,10 @@ rejects too.
   `schema.missing` non-empty means the database was never migrated and every
   write fails with `42P01`.
 
-## 6. Warnings you can safely ignore
+## 6. Validation and publication
 
-`validate_article` returns warnings that do not block. Two of them matter:
+Validate with `status: "published"` to check direct publishing without writing.
+Draft warnings can become blocking errors at publication. For example, check
 
 - `number "X" was not found in any source excerpt` — **act on this.** Put the
   figure verbatim in the excerpt of the source that carries it.

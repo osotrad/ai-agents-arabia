@@ -30,7 +30,7 @@ describe("legacy images are protected before writing a revision or changing stat
     const edits = { bodyMd: existing.bodyMd + " تعديل تجريبي.".repeat(10) };
     const save = action === "patch"
       ? updateArticle(existing.id, edits, "agent")
-      : reviewArticle({ articleId: existing.id, action: "approve", edits }, "human");
+      : reviewArticle({ articleId: existing.id, action: "approve", sourcesIndependent: true, edits }, "human");
 
     await expect(save).rejects.toMatchObject({
       code: 409,

@@ -147,6 +147,8 @@ export const articleSources = pgTable(
       .notNull(),
     /** The specific statement this source supports. */
     claim: text("claim").notNull(),
+    /** Null is reserved for legacy links using the shared source excerpt. */
+    excerpt: text("excerpt"),
   },
   (t) => [primaryKey({ columns: [t.articleId, t.sourceId, t.claim] })],
 );

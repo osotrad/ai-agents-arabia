@@ -404,3 +404,24 @@ describe *who or what produces the text*.
 
 The automation documentation is unaffected and stays in `AGENTS.md`,
 `SKILL.md` and `docs/AGENT-INTEGRATION.md`.
+
+## Claim excerpts and editorial review
+
+Deploy migration `0006_claim_excerpt` to the target database **before** promoting
+the corresponding application build on Vercel. Check the target branch, review
+pending migrations, run `pnpm db:migrate` and verify the nullable text column
+`article_sources.excerpt` exists. The separate Workers workflow cannot ensure
+that ordering for Vercel. A preview needs a migrated test database.
+
+Old claims have a null excerpt and keep reading the original source quote.
+New claims carry their own excerpt. A blank value means evidence is missing.
+To roll back, revert the application and leave the column intact. Pause editorial
+writes until the code reading per-claim excerpts is restored.
+
+For a smoke test, use an isolated database. Save an incomplete news draft and
+verify publication returns 422. Attach two distinct, independently verified
+sources via the versioned PATCH described in AGENTS.md. A stale replacement
+returns 409. Check the two quotes in /admin/review. Verify the approval control
+requires an independence check and the audit entry includes it. Repeat with
+another story using the same URLs and different quotes. Each story must retain
+its own evidence. Review overdue and unscheduled tabs without changing dates.

@@ -15,7 +15,7 @@ on:
         required: true
         type: string
       mode:
-        description: "validate = dry run | create = leave as pending_review | publish = create and publish"
+        description: "validate = dry run | create = leave as pending_review | publish = publish if eligible, otherwise queue for review"
         required: true
         default: validate
         type: choice
@@ -118,15 +118,20 @@ jobs:
           set -euo pipefail
           ./call.sh create_article "$(jq -c '.status = "pending_review"' article.json)"
           jq -er '.result.content[0].text | fromjson | .article.id' resp.json > created-id
+          if jq -e '.result.content[0].text | fromjson | .requiresReview == true' resp.json >/dev/null; then
+            echo "review=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Awaiting editorial review in /admin/review"
+          fi
 
       - name: publish_article
-        if: inputs.mode == 'publish' && steps.create.outcome == 'success'
+        id: publish
+        if: inputs.mode == 'publish' && steps.create.outcome == 'success' && steps.create.outputs.review != 'true'
         run: |
           set -euo pipefail
           ./call.sh publish_article "$(jq -nc --arg id "$(cat created-id)" '{idOrSlug: $id}')"
 
       - name: Verify it is live
-        if: inputs.mode == 'publish'
+        if: steps.publish.outcome == 'success'
         run: |
           set -euo pipefail
           path=$(jq -er '.result.content[0].text | fromjson | .url' resp.json)
@@ -141,5 +146,7 @@ jobs:
             echo "### MCP publish — mode \`${{ inputs.mode }}\`"
             echo ""
             echo "- create step: \`${{ steps.create.outcome || 'skipped' }}\`"
+            echo "- publish step: ${{ steps.publish.outcome }}"
+            echo "- awaiting review: ${{ steps.create.outputs.review || 'not flagged' }}"
             echo "- site: \`${{ vars.SITE_URL }}\`"
           } >> "$GITHUB_STEP_SUMMARY"

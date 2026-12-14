@@ -15,14 +15,14 @@ export const articleWritableStatusSchema = z.enum([
 ]);
 
 export const sourceInputSchema = z.object({
-  url: z.string().url(),
+  url: z.string().url().regex(/^https?:\/\//i),
   title: z.string().max(300).optional(),
   /** Raw excerpt the claims are grounded in (used for verification warnings). */
   excerpt: z.string().max(8000).optional(),
 });
 
 export const claimInputSchema = z.object({
-  claim: z.string().min(3).max(600),
+  claim: z.string().trim().min(3).max(600),
   /** Index into the `sources` array this claim is supported by. */
   sourceIndex: z.number().int().min(0),
 });
@@ -90,6 +90,12 @@ export const articlePatchSchema = z
     bodyMd: z.string().min(80).max(60_000).optional(),
     confidenceScore: z.number().min(0).max(1).optional(),
     reason: z.string().max(500).optional(),
+    // Replacing evidence is a separate, versioned operation on unpublished drafts.
+    evidence: z.object({
+      version: z.number().int().positive(),
+      sources: z.array(sourceInputSchema).min(1).max(20),
+      claims: z.array(claimInputSchema).min(1).max(80),
+    }).optional(),
     ...articleImageSchema,
   })
   .refine(
@@ -128,6 +134,8 @@ export type CorrectionInput = z.infer<typeof correctionInputSchema>;
 export const reviewActionSchema = z.object({
   articleId: z.string().uuid(),
   action: z.enum(["approve", "reject"]),
+  sourcesIndependent: z.boolean().optional(),
+  version: z.number().int().positive().optional(),
   reason: z.string().max(500).optional(),
   edits: z
     .object({

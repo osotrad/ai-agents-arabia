@@ -31,15 +31,17 @@ export async function POST(req: Request) {
   const body = await readBody(req, articleInputSchema);
   if (!body.ok) return body.response;
   try {
-    const { article, warnings, sources } = await createArticle(body.data, actor.actor);
+    const { article, warnings, sources, requiresReview } = await createArticle(body.data, actor.actor);
     return json(
       {
         ok: true,
         warnings,
+        requiresReview,
         article: {
           id: article.id,
           slug: article.slug,
           status: article.status,
+          version: article.version,
           type: article.type,
           publishedAt: article.publishedAt,
           url: `/news/${article.slug}`,
