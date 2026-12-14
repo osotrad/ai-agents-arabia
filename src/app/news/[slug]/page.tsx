@@ -1,3 +1,7 @@
+import { Contents, LessonHeader, LessonFooter } from "@/components/reading";
+import { readingIndex } from "@/lib/reading";
+import { lessonFor } from "@/lib/lessons";
+import { seriesFor } from "@/lib/series";
 import { db, articles, articleSources, sources, corrections } from "@/db";
 import { eq, and, desc, sql } from "drizzle-orm";
 import { notFound } from "next/navigation";
@@ -145,12 +149,14 @@ export default async function ArticlePage({ params }: Params) {
   const a = await getArticle(slug);
   if (!a) notFound();
 
-  const [srcs, fixes, related] = await Promise.all([
+  const [srcs, fixes, related, lesson] = await Promise.all([
     getSources(a.id),
     getCorrections(a.id),
-    getRelated(a),
+    a.topic && seriesFor(a.topic) ? [] : getRelated(a),
+    lessonFor(a),
   ]);
 
+  const reading = readingIndex(a.bodyHtml ?? "");
   const sourceCount = new Set(srcs.map((s) => s.url)).size;
 
   const origin = canonicalUrl().replace(/\/+$/, "");
@@ -159,13 +165,15 @@ export default async function ArticlePage({ params }: Params) {
   return (
     <main>
       <Container width="reading" className="pt-7">
-        <nav className="font-mono text-xs text-paper-dim mb-5">
-          <Link href="/news" className="hover:text-signal transition-colors">
-            الأخبار
-          </Link>
-          <span className="mx-2">/</span>
-          <span>{typeLabel(a.type)}</span>
-        </nav>
+        {lesson ? <LessonHeader lesson={lesson} /> : (
+          <nav className="font-mono text-xs text-paper-dim mb-5">
+            <Link href="/news" className="hover:text-signal transition-colors">
+              الأخبار
+            </Link>
+            <span className="mx-2">/</span>
+            <span>{typeLabel(a.type)}</span>
+          </nav>
+        )}
 
         <article>
           <header className="mb-6">
@@ -196,6 +204,7 @@ export default async function ArticlePage({ params }: Params) {
             />
           </header>
 
+          <Contents sections={reading.sections} />
           {a.imageUrl && (
             <figure className="mb-7">
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -211,8 +220,10 @@ export default async function ArticlePage({ params }: Params) {
 
           <div
             className="prose-ar text-[1.05rem] leading-loose"
-            dangerouslySetInnerHTML={{ __html: a.bodyHtml ?? "" }}
+            dangerouslySetInnerHTML={{ __html: reading.html }}
           />
+
+          {lesson && <LessonFooter lesson={lesson} />}
 
           {fixes.length > 0 && (
             <section className="mt-12 border border-warn/40 bg-warn/5 p-6">

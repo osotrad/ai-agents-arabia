@@ -1,5 +1,6 @@
 import { db, articles } from "@/db";
-import { and, asc, eq } from "drizzle-orm";
+import { publishedLessons } from "@/lib/lessons";
+import { and, eq } from "drizzle-orm";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -52,24 +53,12 @@ export default async function TopicPage({
     );
   }
 
-  const list = await db
-    .select({
-      id: articles.id,
-      slug: articles.slug,
-      titleAr: articles.titleAr,
-      excerptAr: articles.excerptAr,
-    })
-    .from(articles)
-    .where(and(eq(articles.topic, topic), eq(articles.status, "published")))
-    // Reading order is editorial (topicOrder), not chronological: a series
-    // must not reshuffle itself when a later part is published out of order.
-    .orderBy(asc(articles.topicOrder), asc(articles.publishedAt))
-    .catch(() => []);
+  const list = await publishedLessons(topic);
 
   return (
     <main>
       <PageHeader title={t.title} lede={t.lede}>
-        <p className="mt-4 text-sm text-paper-dim">عدد المقالات {list.length}</p>
+        <p className="mt-4 text-sm text-paper-dim">عدد الدروس {list.length}</p>
       </PageHeader>
       <Container width="narrow" className="pb-10">
         {list.length === 0 ? (
@@ -79,7 +68,7 @@ export default async function TopicPage({
           <ol className="divide-y divide-ink-line border-y border-ink-line">
             {list.map((a, i) => (
               <li key={a.id}>
-                <Link href={`/news/${a.slug}`} className="group flex gap-4 py-5">
+                <Link href={a.path} className="group flex gap-4 py-5">
                   <span className="shrink-0 font-mono text-signal text-sm pt-1">
                     {String(i + 1).padStart(2, "0")}
                   </span>
