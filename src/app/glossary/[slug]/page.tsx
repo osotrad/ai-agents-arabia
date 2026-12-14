@@ -1,3 +1,6 @@
+import { Contents, LessonFooter, LessonHeader } from "@/components/reading";
+import { readingIndex } from "@/lib/reading";
+import { lessonFor } from "@/lib/lessons";
 import { cache } from "react";
 import {
   db,
@@ -181,6 +184,8 @@ export default async function GlossaryTermPage({ params }: Params) {
 
   const origin = canonicalUrl().replace(/\/+$/, "");
   const termUrl = `${origin}/glossary/${term.slug}`;
+  const reading = readingIndex(guide?.bodyHtml ?? "");
+  const lesson = guide ? await lessonFor(guide) : null;
   const sourceCount = new Set(guideSources.map((s) => s.url)).size;
 
   const definedTerm = {
@@ -235,6 +240,7 @@ export default async function GlossaryTermPage({ params }: Params) {
           </Link>
         </nav>
 
+        {lesson && <LessonHeader lesson={lesson} />}
         <article>
           <h1 className="mt-3 text-3xl sm:text-4xl font-bold leading-tight">
             {guide ? guide.titleAr : term.termAr}
@@ -284,6 +290,7 @@ export default async function GlossaryTermPage({ params }: Params) {
 
           {guide && (
             <>
+              <Contents sections={reading.sections} />
               {guide.imageUrl && (
                 <figure className="mt-10">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -299,9 +306,10 @@ export default async function GlossaryTermPage({ params }: Params) {
 
               <div
                 className="mt-10 prose-ar text-[1.05rem] leading-loose"
-                dangerouslySetInnerHTML={{ __html: guide.bodyHtml ?? "" }}
+                dangerouslySetInnerHTML={{ __html: reading.html }}
               />
 
+              {lesson && <LessonFooter lesson={lesson} />}
               {guideFixes.length > 0 && (
                 <section className="mt-12 border border-warn/40 bg-warn/5 p-6">
                   <h2 className="font-bold text-warn mb-3">تصحيحات على هذا الدليل</h2>
