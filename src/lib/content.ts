@@ -424,6 +424,19 @@ export async function createArticle(input: ArticleInput, actor: AuditActor) {
   return { article, warnings, sources: resolved, requiresReview };
 }
 
+export async function renderEdit(previous: string | null, markdown: string) {
+  const html = await renderMarkdown(markdown);
+  // Some historic images exist only in HTML. Compare against the page readers see.
+  if (losesInlineImage(previous, html)) {
+    throw new ContentError(
+      "توقّف الحفظ لحماية صورة مضمّنة. راجع روابط الصور وأوصافها في النص قبل إعادة المحاولة.",
+      409,
+      { reason: "inline_image_loss" },
+    );
+  }
+  return html;
+}
+
 /** Normal edits and approval edits must protect the same published images. */
 async function saveEdit(
   article: typeof articles.$inferSelect,
@@ -434,15 +447,7 @@ async function saveEdit(
   reviewed = false,
 ) {
   if (markdown !== undefined) {
-    const html = await renderMarkdown(markdown);
-    // Some historic images exist only in HTML. Compare against the page readers see.
-    if (losesInlineImage(article.bodyHtml, html)) {
-      throw new ContentError(
-        "توقّف الحفظ لحماية صورة مضمّنة. راجع روابط الصور وأوصافها في النص قبل إعادة المحاولة.",
-        409,
-        { reason: "inline_image_loss" },
-      );
-    }
+    const html = await renderEdit(article.bodyHtml, markdown);
     updates.bodyMd = markdown;
     updates.bodyHtml = html;
   }

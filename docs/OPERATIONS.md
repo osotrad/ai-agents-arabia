@@ -425,3 +425,24 @@ returns 409. Check the two quotes in /admin/review. Verify the approval control
 requires an independence check and the audit entry includes it. Repeat with
 another story using the same URLs and different quotes. Each story must retain
 its own evidence. Review overdue and unscheduled tabs without changing dates.
+
+## Human corrections to published news
+
+In `/admin/review?status=published`, open **تصحيح الخبر المنشور**. Check the
+current version, edit the text as needed and review the complete set of
+claims and source excerpts. A missing row removes that link from this article.
+Check links in the body separately. The editor must confirm that at least
+two sources are independent. **نشر التصحيح** immediately publishes both the
+change and the reader-facing explanation. Submit it once.
+
+The admin-only `POST /api/admin/news-correction` uses `newsCorrectionSchema`.
+Supply the current article ID and version, changed text fields, the full
+evidence list, `whatChanged` and `sourcesIndependent`. A stale version returns
+409. Reload before retrying and check the public corrections log if the
+response was interrupted. A rejected submission leaves the article unchanged.
+
+A successful correction preserves publication and recheck dates. The previous
+Markdown is in `revisions`. The `article.correct` audit record holds the old
+title, summary, HTML and evidence, linked by revision and correction IDs.
+To restore a prior version, review those records and submit a new correction
+against the latest version so the public history remains intact.

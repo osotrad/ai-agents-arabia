@@ -153,3 +153,21 @@ export const listArticlesSchema = z.object({
   type: articleTypeSchema.optional(),
   limit: z.number().int().min(1).max(100).optional(),
 });
+
+/** A human submits the entire replacement evidence set for an existing news item. */
+export const newsCorrectionSchema = z.strictObject({
+  articleId: z.string().uuid(),
+  version: z.number().int().positive(),
+  titleAr: z.string().trim().min(5).max(300).optional(),
+  excerptAr: z.string().trim().max(600).optional(),
+  bodyMd: z.string().min(80).max(60_000).refine(s => s.trim().length >= 80).optional(),
+  whatChanged: z.string().trim().min(5).max(2000),
+  sourcesIndependent: z.literal(true),
+  evidence: z.array(z.strictObject({
+    url: sourceInputSchema.shape.url,
+    claim: claimInputSchema.shape.claim,
+    excerpt: z.string().trim().min(1).max(8000),
+  })).min(2).max(80),
+});
+
+export type NewsCorrection = z.infer<typeof newsCorrectionSchema>;
