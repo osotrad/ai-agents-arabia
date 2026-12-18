@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { Container, Eyebrow } from "@/components/ui";
+import { NewsCorrectionForm } from "@/components/news-correction";
 import { ReviewActions } from "@/components/review-actions";
 import { db, articles } from "@/db";
 import { and, asc, desc, eq, isNull, lt, count } from "drizzle-orm";
@@ -221,6 +222,13 @@ export default async function AdminReviewPage({
                 </details>
                 {issues.length > 0 && (
                   <ul className="mt-4 text-sm text-warn">{issues.map(issue => <li key={issue}>{issue}</li>)}</ul>
+                )}
+                {a.status === "published" && a.type === "news" && (
+                  <NewsCorrectionForm
+                    key={a.version}
+                    article={{ id: a.id, version: a.version, titleAr: a.titleAr, excerptAr: a.excerptAr, bodyMd: a.bodyMd }}
+                    evidence={links}
+                  />
                 )}
                 {(active === "pending_review" || active === "draft") && (
                   <ReviewActions articleId={a.id} version={a.version} news={a.type === "news"} blocked={issues.length > 0} />
